@@ -1,5 +1,5 @@
 {
-  "appId": "com.motus.app",
+  "appId": "com.motusmedicine.app",
   "appName": "Motus",
   "webDir": "dist",
   "ios": {
