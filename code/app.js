@@ -1220,6 +1220,10 @@ async function approvePatientRequest(patientEmail) {
   await db.collection('users').doc(patientEmail).update({ therapistEmail: me });
   await db.collection('connections').doc(me)
     .set({ patients: firebase.firestore.FieldValue.arrayUnion(patientEmail) }, { merge: true });
+  // Disconnecting archives the conversation. Reopen it, or a patient who comes
+  // back can never message this therapist again.
+  await db.collection('messageThreads').doc(getThreadId(me, patientEmail))
+    .set({ archived: false, participants: [me, patientEmail].sort() }, { merge: true });
   await db.collection('connectionRequests').doc(patientEmail)
     .update({ status: 'approved', decidedAt: new Date().toISOString() });
   // Past this line the patient IS connected. The audit entry and the list

@@ -286,6 +286,12 @@ describe('connections — only patients who asked can be added', () => {
 });
 
 describe('messages — sender cannot be faked', () => {
+  beforeEach(async () => {
+    await seed('users', 'pat@x.com', { role: 'patient', therapistEmail: 'ther@x.com' });
+    await seed('users', 'ther@x.com', { role: 'therapist' });
+    await seed('users', 'stranger@x.com', { role: 'therapist' });
+    await seed('connections', 'ther@x.com', { patients: ['pat@x.com'] });
+  });
   const send = (email, msg) => addDoc(collection(as(email, email), 'messages'), {
     text: 'hi', read: false, threadId: 'pat@x.com:ther@x.com',
     from: 'pat@x.com', to: 'ther@x.com', participants: ['pat@x.com', 'ther@x.com'], ...msg,
@@ -299,9 +305,74 @@ describe('messages — sender cannot be faked', () => {
   it('blocks sending as the other person', async () => {
     await assertFails(send('pat@x.com', { from: 'ther@x.com', to: 'pat@x.com' }));
   });
+  it('blocks messaging someone you are not connected to', async () => {
+    await assertFails(send('pat@x.com', {
+      to: 'stranger@x.com', participants: ['pat@x.com', 'stranger@x.com'], threadId: 'pat@x.com:stranger@x.com',
+    }));
+    await assertFails(send('stranger@x.com', {
+      from: 'stranger@x.com', to: 'pat@x.com', participants: ['pat@x.com', 'stranger@x.com'],
+      threadId: 'pat@x.com:stranger@x.com',
+    }));
+  });
+  it('blocks getting around an archived conversation with a different or missing threadId', async () => {
+    await seed('messageThreads', 'pat@x.com:ther@x.com', { archived: true, participants: ['pat@x.com', 'ther@x.com'] });
+    await assertFails(send('pat@x.com', {}));
+    await assertFails(send('pat@x.com', { threadId: 'ther@x.com:pat@x.com' }));
+    await assertFails(addDoc(collection(as('p', 'pat@x.com'), 'messages'), {
+      from: 'pat@x.com', to: 'ther@x.com', participants: ['pat@x.com', 'ther@x.com'], text: 'hi', read: false,
+    }));
+  });
   it('blocks slipping a message into a conversation it is not part of', async () => {
     await assertFails(send('pat@x.com', { participants: ['pat@x.com', 'someone@x.com'] }));
     await assertFails(send('pat@x.com', { participants: ['pat@x.com', 'ther@x.com', 'someone@x.com'] }));
     await assertFails(send('pat@x.com', { to: 'pat@x.com', participants: ['pat@x.com', 'ther@x.com'] }));
+  });
+});
+
+describe('messageThreads — only your own', () => {
+  const thread = (email, id, participants) =>
+    setDoc(doc(as(email, email), 'messageThreads', id), { archived: true, participants });
+  it('lets either person archive and reopen their conversation', async () => {
+    await assertSucceeds(thread('pat@x.com', 'pat@x.com:ther@x.com', ['pat@x.com', 'ther@x.com']));
+    await assertSucceeds(updateDoc(doc(as('t', 'ther@x.com'), 'messageThreads', 'pat@x.com:ther@x.com'), { archived: false }));
+  });
+  it('blocks archiving a conversation between two other people', async () => {
+    await assertFails(thread('bad@x.com', 'pat@x.com:ther@x.com', ['pat@x.com', 'ther@x.com']));
+    await assertFails(thread('bad@x.com', 'pat@x.com:ther@x.com', ['bad@x.com', 'ther@x.com']));
+    await assertFails(thread('bad@x.com', 'pat@x.com:ther@x.com', ['pat@x.com', 'ther@x.com', 'bad@x.com']));
+  });
+});
+
+describe('users — no harvesting, no self-attaching', () => {
+  beforeEach(async () => {
+    await seed('users', 'pat@x.com', { role: 'patient' });
+    await seed('users', 'ther@x.com', { role: 'therapist', name: 'T' });
+  });
+  it('lets a patient open the therapist their code names, but not list therapists', async () => {
+    const db = as('p', 'pat@x.com');
+    await assertSucceeds(getDoc(doc(db, 'users', 'ther@x.com')));
+    await assertFails(getDocs(query(collection(db, 'users'), where('role', '==', 'therapist'))));
+  });
+  it('blocks signing up already attached to a therapist', async () => {
+    const ref = doc(as('n', 'new@x.com'), 'users', 'new@x.com');
+    await assertFails(setDoc(ref, { role: 'patient', therapistEmail: 'ther@x.com' }));
+    await assertSucceeds(setDoc(ref, { role: 'patient', name: 'New', language: 'en' }));
+  });
+});
+
+describe('clinics — joining is not taking over', () => {
+  beforeEach(async () => {
+    await seed('users', 'join@x.com', { role: 'therapist' });
+    await seed('clinics', 'c1', { ownerEmail: 'own@x.com', therapists: ['own@x.com'], name: 'C' });
+  });
+  it('lets a therapist join and leave', async () => {
+    const ref = doc(as('j', 'join@x.com'), 'clinics', 'c1');
+    await assertSucceeds(updateDoc(ref, { therapists: arrayUnion('join@x.com') }));
+    await assertSucceeds(updateDoc(ref, { therapists: arrayRemove('join@x.com') }));
+  });
+  it('blocks setting yourself as owner while joining', async () => {
+    await assertFails(updateDoc(doc(as('j', 'join@x.com'), 'clinics', 'c1'), {
+      therapists: arrayUnion('join@x.com'), ownerEmail: 'join@x.com',
+    }));
   });
 });

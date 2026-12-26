@@ -231,6 +231,13 @@ exports.expireVideos = onSchedule('every 24 hours', async () => {
     if (paths.length === 0 && !d.videoUrl) continue;
 
     for (const p of paths) {
+      // The patient's own app writes these paths, and this runs with full access.
+      // Only ever delete from that patient's folder, or a made-up path could
+      // delete someone else's video.
+      if (typeof p !== 'string' || !p.startsWith(`sessions/${d.patientEmail}/`)) {
+        console.warn('[expire] skipped a path outside the patient folder, session', doc.id);
+        continue;
+      }
       try { await bucket().file(p).delete(); }
       catch (e) { if (e.code !== 404) console.warn('[expire] delete', p, e.message); }
     }

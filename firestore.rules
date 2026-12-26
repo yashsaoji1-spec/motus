@@ -62,21 +62,26 @@ service cloud.firestore {
 
     // -- users/{email} --
     // Scoped reads: own doc, admin, connected parties, or therapist-profile discovery.
-    // Patients can read any therapist doc (needed for connect-by-code and name display).
+    // Patients can open a therapist's doc by exact email (needed for connect-by-code
+    // and name display).
     // Patients cannot read other patients' docs.
     match /users/{email} {
-      allow read: if isAuth() && (
+      // get, not read: nobody but an admin has a reason to list accounts, and a
+      // patient allowed to list therapists could collect every therapist's email.
+      allow get: if isAuth() && (
         myEmail() == email ||
         isAdmin() ||
         (isTherapist() && connectedToPatient(email)) ||
-        // Patients read therapist profiles for connect-by-code discovery and name display.
-        // query .where('role','==','therapist') satisfies the rule validator.
+        // Patients look up the therapist named by their invite code, to show the name.
         (isPatient() && resource.data.role == 'therapist')
       );
+      allow list: if isAuth() && isAdmin();
       // Self-signup: role must be 'patient' or 'therapist_pending' — admin can create any role.
       // Prevents a user from granting themselves 'therapist' or 'admin' at account creation.
       allow create: if isAuth() && (
-        (myEmail() == email && request.resource.data.role in ['patient', 'therapist_pending']) ||
+        (myEmail() == email && request.resource.data.role in ['patient', 'therapist_pending'] &&
+          // Set only by the approval gate below, never by the person signing up.
+          !('therapistEmail' in request.resource.data)) ||
         isAdmin()
       );
       // Self-update: role is immutable for non-admins — blocks self-promotion to therapist/admin
@@ -323,7 +328,11 @@ service cloud.firestore {
     // threadId = sorted(email1, email2).join(':')
     match /messageThreads/{threadId} {
       allow read: if isAuth() && myEmail() in resource.data.participants;
-      allow create: if isAuth() && myEmail() in request.resource.data.participants;
+      // The id has to match the people in it. Otherwise anyone could create the
+      // thread doc of two other people, marked archived, and block their messages.
+      allow create: if isAuth() && myEmail() in request.resource.data.participants &&
+        request.resource.data.participants.size() == 2 &&
+        threadId == request.resource.data.participants[0] + ':' + request.resource.data.participants[1];
       // Only the disconnect flow writes here — restrict to archived + disconnectedAt so
       // participants can't modify each other's email addresses or hijack the thread.
       // diff() only lists keys whose values actually changed, so the disconnect flow's
@@ -336,8 +345,17 @@ service cloud.firestore {
 
     // -- messages (auto-id, fields: participants: [email, email], threadId: string) --
     // Only participants can read/write their thread.
-    // New messages blocked if the messageThreads doc is archived.
+    // New messages blocked if the messageThreads doc is archived, or if the two
+    // people are not connected.
     match /messages/{messageId} {
+      function threadIdFor(a, b) {
+        return a < b ? a + ':' + b : b + ':' + a;
+      }
+      function connectedTo(other) {
+        return therapistCanAccessPatient(other) ||
+          (isPatient() && get(/databases/$(database)/documents/users/$(myEmail()))
+            .data.get('therapistEmail', '') == other);
+      }
       allow read: if isAuth() && (
         myEmail() in resource.data.participants ||
         myEmail() == resource.data.to ||
@@ -352,8 +370,9 @@ service cloud.firestore {
         && request.resource.data.participants.size() == 2
         && request.resource.data.participants.hasAll([request.resource.data.from, request.resource.data.to])
         && (!('text' in request.resource.data) || request.resource.data.text.size() <= 2000)
+        && connectedTo(request.resource.data.to)
+        && request.resource.data.threadId == threadIdFor(request.resource.data.from, request.resource.data.to)
         && (
-          !('threadId' in request.resource.data) ||
           !exists(/databases/$(database)/documents/messageThreads/$(request.resource.data.threadId)) ||
           get(/databases/$(database)/documents/messageThreads/$(request.resource.data.threadId)).data.archived != true
         );
@@ -431,7 +450,9 @@ service cloud.firestore {
       allow update: if isAuth() && (
         isAdmin() ||
         isClinicOwner(clinicId) ||
-        (isTherapist() && (
+        // therapists is the only field a non-owner may touch. Without that, joining
+        // could also set ownerEmail and take the clinic over.
+        (isTherapist() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['therapists']) && (
           // joining: add own email
           (request.resource.data.therapists.hasAll(resource.data.therapists) &&
            request.resource.data.therapists.hasOnly(resource.data.therapists.concat([myEmail()]))) ||
