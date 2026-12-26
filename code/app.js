@@ -827,7 +827,6 @@ let _viewingPatientEmail = null;
 let _cn = null; // the open clinical notes editor: see loadClinicalNotes
 var activeSheetProtocol = null;
 let _protoPatientEmail = null;
-let _apmNewExCat = false;
 let _bulkAssignMode = false;
 let _exercisesDoneById = {};  // sets completed today per protocolId, set in showExercisesScreen
 
@@ -4036,6 +4035,11 @@ function setFrequencyValue(perWeekId, perDayId, item) {
   const d = document.getElementById(perDayId);
   if (w) w.value = perWeek;
   if (d) d.value = perDay;
+  // The assign window shows these as a row of numbers instead of a typed field.
+  [[perWeekId, perWeek], [perDayId, perDay]].forEach(([id, n]) => {
+    const pick = document.querySelector(`input[name="${id}Pick"][value="${n}"]`);
+    if (pick) pick.checked = true;
+  });
 }
 
 // Thresholds use calibration convention: 0° = straight, higher = more bent.
@@ -4246,7 +4250,9 @@ async function deleteProtocol(patientEmail, protocolId) {
 }
 
 async function editProtocol(patientEmail, protocolId) {
-  const protocols = await getProtocols(patientEmail);
+  // The therapist's own exercises must be in the catalog first. Saving matches the
+  // exercise by name, so an unloaded one was saved again as a duplicate.
+  const [protocols] = await Promise.all([getProtocols(patientEmail), _apmLoadCustomExercises()]);
   const p = protocols.find(x => x.id === protocolId);
   if (!p) return;
 
@@ -4257,9 +4263,8 @@ async function editProtocol(patientEmail, protocolId) {
   const modal = document.getElementById('addProtocolModal');
   if (!modal) return;
   const panelHeader = document.querySelector('.patient-detail .pd-name') || document.querySelector('.patient-panel-hdr h3');
-  document.getElementById('apmPatientName').textContent = panelHeader ? panelHeader.textContent : patientEmail;
-  document.getElementById('apmTitle').textContent = 'Edit Exercise';
-  document.getElementById('apmSubmitBtn').textContent = 'Save Changes';
+  document.getElementById('apmPatientName').textContent = 'For ' + (panelHeader ? panelHeader.textContent : patientEmail);
+  _apmResetFooter('Save Changes', assignProtocol);
   const searchEl = document.getElementById('apmSearch');
   if (searchEl) searchEl.value = '';
   modal.style.display = 'flex';
@@ -4271,7 +4276,7 @@ async function editProtocol(patientEmail, protocolId) {
   const exNameEl = document.getElementById('apmExName');
   if (exNameEl) exNameEl.value = p.exerciseName || exName(p.exerciseType) || '';
   updateExerciseParamsUI(p.exerciseType, p.exerciseParams || null);
-  _apmHighlightSelected(p.exerciseType);
+  apmShowForm();
 
   const repsEl = document.getElementById('protocolReps');
   const setsEl = document.getElementById('protocolSets');
@@ -4501,7 +4506,8 @@ function _demoApplyLibraryFor(exerciseId) {
 function _demoColHTML() {
   const isPl = _demoHost === 'pl';
   return `
-    <div class="apm-demo-label">${isPl ? 'Saved Demo' : 'Demo Video <span class="apm-demo-optional">(optional)</span>'}</div>
+    ${isPl ? '<div class="apm-demo-label">Saved Demo</div>' : `<div class="sf-demo-icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="2" y="6" width="13" height="12" rx="2"/><path d="M15 11l7-4v10l-7-4z"/></svg></div>
+    <div class="sf-demo-label"><span class="sf-label">Demo video</span><span class="sf-demo-none">None yet (optional)</span></div>`}
     <div class="apm-demo-screen">
       <video id="demoCameraPreview" class="apm-demo-video" playsinline muted autoplay style="display:none;" aria-label="Demo camera preview"></video>
       <video id="demoPlayback" class="apm-demo-video" playsinline controls style="display:none;" aria-label="Demo video playback"></video>
@@ -4513,7 +4519,7 @@ function _demoColHTML() {
       <div id="demoConfirmedBadge" class="apm-demo-confirmed-badge" style="display:none;">Demo recorded</div>
     </div>
     <div class="apm-demo-btns" id="apmDemoBtnsInitial">
-      <button class="apm-demo-btn" onclick="demoStartDemo()">Start Demo</button>
+      <button class="apm-demo-btn" onclick="demoStartDemo()">${isPl ? 'Start Demo' : 'Record'}</button>
       <button class="apm-demo-btn apm-demo-btn--secondary" onclick="demoUploadFile()">Upload</button>
     </div>
     <div class="apm-demo-btns" id="apmDemoBtnsRecording" style="display:none;">
@@ -4672,6 +4678,8 @@ function _demoSetState(state) {
     btnConf:   document.getElementById('apmDemoBtnsConfirmed'),
   };
   if (!els.empty) return; // demo col not in DOM
+  const host = els.empty.closest('.sf-demo');
+  if (host) host.dataset.state = state;
   Object.values(els).forEach(el => { if (el) el.style.display = 'none'; });
   if (state === 'initial') {
     els.empty.style.display = 'flex';
@@ -4680,6 +4688,7 @@ function _demoSetState(state) {
     if (els.preview) els.preview.style.display = 'block';
     if (els.recBadge) els.recBadge.style.display = 'flex';
     if (els.btnRec) els.btnRec.style.display = 'flex';
+    if (host) host.scrollIntoView({ block: 'end' });
   } else if (state === 'preview') {
     if (els.playback) {
       els.playback.style.display = 'block';
@@ -5010,12 +5019,11 @@ async function assignProtocol() {
   const patientEmail = _protoPatientEmail;
   if (!patientEmail) return;
 
-  // Resolve the exercise from the name field: match an existing library exercise
-  // by name (case-insensitive), or create + save a brand-new one to the library.
-  const nameEl = document.getElementById('apmExName');
-  const enteredName = (nameEl && nameEl.value || '').trim();
-  if (!enteredName) { showNotice('Please enter an exercise name.'); if (nameEl) nameEl.focus(); return; }
-  let exerciseType = PROTOCOL_CATALOG.map(e => e.id).find(id => exName(id).toLowerCase() === enteredName.toLowerCase());
+  // An exercise picked from the library, or already on the protocol, keeps its own
+  // id. A newly typed name has none, so it is created and saved to the library.
+  const enteredName = document.getElementById('apmExName').value.trim();
+  if (!enteredName) { showNotice('Please choose an exercise.'); return; }
+  let exerciseType = document.getElementById('exerciseType').value;
   if (!exerciseType) {
     const dReps = parseInt(document.getElementById('protocolReps').value) || 10;
     const dSets = parseInt(document.getElementById('protocolSets').value) || 3;
@@ -5104,7 +5112,7 @@ async function assignProtocol() {
         const edited = {
           ...p,
           exerciseType,
-          exerciseName: exerciseLabels[exerciseType] || exerciseType,
+          exerciseName: exerciseLabels[exerciseType] || enteredName,
           reps,
           sets,
           ...readFrequencyValue('protocolPerWeek', 'protocolPerDay'),
@@ -5128,7 +5136,7 @@ async function assignProtocol() {
       const newItem = {
         id:           Date.now().toString(),
         exerciseType,
-        exerciseName: exerciseLabels[exerciseType] || exerciseType,
+        exerciseName: exerciseLabels[exerciseType] || enteredName,
         reps,
         sets,
         ...readFrequencyValue('protocolPerWeek', 'protocolPerDay'),
@@ -6394,12 +6402,10 @@ async function openAddProtocol(patientEmail, patientName) {
   editingProtocolId = null;
   editingPatientEmail = null;
   await _apmLoadCustomExercises();
-  _apmNewExCat = false;
   const modal = document.getElementById('addProtocolModal');
   if (!modal) return;
-  document.getElementById('apmPatientName').textContent = patientName || patientEmail;
-  document.getElementById('apmTitle').textContent = 'Add Exercise';
-  document.getElementById('apmSubmitBtn').textContent = 'Add to Protocol';
+  document.getElementById('apmPatientName').textContent = 'For ' + (patientName || patientEmail);
+  _apmResetFooter('Add to Protocol', assignProtocol);
   const repsEl = document.getElementById('protocolReps');
   const setsEl = document.getElementById('protocolSets');
   const notesEl = document.getElementById('protocolNotes');
@@ -6407,30 +6413,23 @@ async function openAddProtocol(patientEmail, patientName) {
   if (repsEl) repsEl.value = 10;
   if (setsEl) setsEl.value = 3;
   setFrequencyValue('protocolPerWeek', 'protocolPerDay', null);
+  document.getElementById('protocolRest').value = 30;
   if (notesEl) notesEl.value = '';
   if (typeEl) typeEl.value = '';
   { const exNameEl = document.getElementById('apmExName'); if (exNameEl) exNameEl.value = ''; }
   const searchEl = document.getElementById('apmSearch');
   if (searchEl) searchEl.value = '';
-  const createFields = document.getElementById('apmCreateFields');
-  if (createFields) createFields.style.display = 'none';
-  const cancelBtn = document.getElementById('apmCancelBtn');
-  const submitBtn = document.getElementById('apmSubmitBtn');
-  cancelBtn.textContent = 'Cancel';
-  cancelBtn.onclick = closeAddProtocol;
-  submitBtn.onclick = assignProtocol;
   modal.style.display = 'flex';
   document.body.style.overflow = 'hidden';
   _apmRenderLibrary('');
   updateExerciseParamsUI(null, null);
-  const infoEl = document.getElementById('apmSelectedExInfo');
-  if (infoEl) infoEl.style.display = 'none';
   _demoMount('apmDemoCol', 'apm');
   _demoBlob = null;
   _demoExistingVideoUrl = null;
   _demoFromLibrary = false;
   _demoSaveToLibraryDefault = true;
   _demoSetState('initial');
+  apmShowPicker();
 }
 
 function closeAddProtocol() {
@@ -6455,12 +6454,10 @@ async function openBulkAssign() {
   editingProtocolId = null;
   editingPatientEmail = null;
   await _apmLoadCustomExercises();
-  _apmNewExCat = false;
   const modal = document.getElementById('addProtocolModal');
   if (!modal) return;
-  document.getElementById('apmTitle').textContent = 'Bulk Assign Exercise';
-  document.getElementById('apmPatientName').textContent = '';
-  document.getElementById('apmSubmitBtn').textContent = 'Assign to Selected';
+  document.getElementById('apmPatientName').textContent = 'For several patients';
+  _apmResetFooter('Assign to Selected', bulkAssignProtocol);
   const repsEl  = document.getElementById('protocolReps');
   const setsEl  = document.getElementById('protocolSets');
   const notesEl = document.getElementById('protocolNotes');
@@ -6470,18 +6467,12 @@ async function openBulkAssign() {
   setFrequencyValue('protocolPerWeek', 'protocolPerDay', null);
   if (notesEl) notesEl.value = '';
   if (typeEl)  typeEl.value  = '';
+  document.getElementById('apmExName').value = '';
   const searchEl = document.getElementById('apmSearch');
   if (searchEl) searchEl.value = '';
-  const createFields = document.getElementById('apmCreateFields');
-  if (createFields) createFields.style.display = 'none';
   const patSection = document.getElementById('bapPatientSection');
   if (patSection) patSection.style.display = 'block';
   await _bapLoadPatients();
-  const cancelBtn = document.getElementById('apmCancelBtn');
-  const submitBtn = document.getElementById('apmSubmitBtn');
-  cancelBtn.textContent = 'Cancel';
-  cancelBtn.onclick = closeAddProtocol;
-  submitBtn.onclick = bulkAssignProtocol;
   _bapUpdateSubmitBtn();
   modal.style.display = 'flex';
   document.body.style.overflow = 'hidden';
@@ -6493,6 +6484,7 @@ async function openBulkAssign() {
   _demoFromLibrary = false;
   _demoSaveToLibraryDefault = true;
   _demoSetState('initial');
+  apmShowPicker();
 }
 
 async function _bapLoadPatients() {
@@ -6638,26 +6630,24 @@ async function bulkAssignProtocol() {
   }
 }
 
-function _apmRenderLibrary(query, mode) {
+function _apmRenderLibrary(query) {
   const listEl = document.getElementById('apmLibList');
   if (!listEl) return;
-  // Two modes:
-  //  - 'name' (the Exercise Name field): autocomplete — each typed word must START
-  //    a word in the exercise NAME. "h" -> Hook Fist; "fist" -> all *Fist.
-  //  - default (the search box): each word appears anywhere in name/category/desc,
-  //    order-independent, so you can also search by description.
+  // Each word can appear anywhere in name/category/description, in any order.
   const terms = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
   const filtered = PROTOCOL_CATALOG.filter(e => {
     if (!terms.length) return true;
-    if (mode === 'name') {
-      const words = exName(e.id).toLowerCase().split(/\s+/);
-      return terms.every(t => words.some(w => w.startsWith(t)));
-    }
     const hay = (exName(e.id) + ' ' + exCat(e.cat) + ' ' + exDesc(e.id, e.desc)).toLowerCase();
     return terms.every(t => hay.includes(t));
   });
+  // Anything typed that isn't already an exercise can be added as a new one.
+  const typed = query.trim();
+  const isNew = typed && !PROTOCOL_CATALOG.some(e => exName(e.id).toLowerCase() === typed.toLowerCase());
+  const createRow = isNew
+    ? `<button type="button" class="sf-create" onclick="apmUseNewExercise()">+ Add “${escapeHtml(typed)}” as a new exercise</button>`
+    : '';
   if (!filtered.length) {
-    listEl.innerHTML = '<div class="apm-lib-empty">No exercises found</div>';
+    listEl.innerHTML = '<div class="apm-lib-empty">No exercises found</div>' + createRow;
     return;
   }
   const cats = {};
@@ -6675,13 +6665,13 @@ function _apmRenderLibrary(query, mode) {
     <details class="apm-lib-cat"${open ? ' open' : ''}>
       <summary class="apm-lib-cat-label">${escapeHtml(exCat(cat))}<span class="apm-lib-cat-count">${items.length}</span></summary>
       ${items.map(e => `
-        <div class="apm-lib-item" id="apm-item-${e.id}" onclick="apmSelectExercise('${e.id}')">
-          <div class="apm-lib-item-name">${escapeHtml(exName(e.id))}</div>
-          <div class="apm-lib-item-desc">${escapeHtml(exDesc(e.id, e.desc))}</div>
-        </div>
+        <button type="button" class="apm-lib-item" id="apm-item-${e.id}" onclick="apmSelectExercise('${e.id}')">
+          <span class="apm-lib-item-name">${escapeHtml(exName(e.id))}</span>
+          <span class="apm-lib-item-desc">${escapeHtml(exDesc(e.id, e.desc))}</span>
+        </button>
       `).join('')}
     </details>`;
-  }).join('');
+  }).join('') + createRow;
   const currentType = document.getElementById('exerciseType')?.value;
   if (currentType) _apmHighlightSelected(currentType);
 }
@@ -6692,60 +6682,75 @@ function _apmHighlightSelected(id) {
   if (el) { el.classList.add('apm-lib-item--active'); el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
 }
 
-// Picking a library exercise just fills the name field + its default dosage.
-// The therapist can then tweak anything; on assign we resolve by name.
+// Picking an exercise fills in its usual dosage and moves on to the form.
 function apmSelectExercise(id) {
   const typeEl = document.getElementById('exerciseType');
-  if (typeEl) typeEl.value = id;
   const entry = PROTOCOL_CATALOG.find(e => e.id === id);
-  if (entry) {
-    const nameInput = document.getElementById('apmExName');
-    if (nameInput) nameInput.value = exName(id);
-    const repsEl = document.getElementById('protocolReps');
-    const setsEl = document.getElementById('protocolSets');
-    if (repsEl) repsEl.value = entry.dr;
-    if (setsEl) setsEl.value = entry.ds;
-    setFrequencyValue('protocolPerWeek', 'protocolPerDay', entry);
-    const infoEl = document.getElementById('apmSelectedExInfo');
-    const nameEl = document.getElementById('apmSelectedExName');
-    const descEl = document.getElementById('apmSelectedExDesc');
-    const desc = exDesc(id, entry.desc);
-    if (nameEl) nameEl.textContent = '';
-    if (descEl) descEl.textContent = desc || '';
-    if (infoEl) infoEl.style.display = desc ? 'block' : 'none';
-  }
+  if (!typeEl || !entry) return;
+  // Picking the exercise already in the form changes nothing. Without this,
+  // opening the picker and choosing the same one would reset the prescription.
+  if (typeEl.value === id) { apmShowForm(); return; }
+  typeEl.value = id;
+  document.getElementById('apmExName').value = exName(id);
+  document.getElementById('protocolReps').value = entry.dr;
+  document.getElementById('protocolSets').value = entry.ds;
+  setFrequencyValue('protocolPerWeek', 'protocolPerDay', entry);
   updateExerciseParamsUI(id, null);
-  _apmHighlightSelected(id);
   // Auto-fill this therapist's saved demo for the exercise, if they have one.
   _demoApplyLibraryFor(id);
+  apmShowForm();
+}
+
+// The typed name isn't in the library yet. assignProtocol() creates it on save.
+function apmUseNewExercise() {
+  const name = document.getElementById('apmSearch').value.trim();
+  if (!name) return;
+  document.getElementById('exerciseType').value = '';
+  document.getElementById('apmExName').value = name;
+  _demoApplyLibraryFor('');
+  apmShowForm();
 }
 
 function apmFilter(query) { _apmRenderLibrary(query); }
 
-// Google-style typeahead dropdown under the Exercise Name field.
-function apmNameSuggest(query) {
-  const box = document.getElementById('apmNameSuggest');
-  if (!box) return;
-  const terms = (query || '').toLowerCase().trim().split(/\s+/).filter(Boolean);
-  if (!terms.length) { box.style.display = 'none'; box.innerHTML = ''; return; }
-  const matches = PROTOCOL_CATALOG.filter(e => {
-    const words = exName(e.id).toLowerCase().split(/\s+/);
-    return terms.every(t => words.some(w => w.startsWith(t)));
-  }).slice(0, 8);
-  if (!matches.length) { box.style.display = 'none'; box.innerHTML = ''; return; }
-  box.innerHTML = matches.map(e =>
-    `<div class="apm-name-suggest-item" onmousedown="apmPickSuggest('${e.id}')">${exName(e.id)}</div>`
-  ).join('');
-  box.style.display = 'block';
+function _apmResetFooter(submitText, onSubmit) {
+  const submitBtn = document.getElementById('apmSubmitBtn');
+  submitBtn.textContent = submitText;
+  submitBtn.onclick = onSubmit;
+  document.getElementById('apmAssignError').style.display = 'none';
 }
-function apmPickSuggest(id) {
-  apmSelectExercise(id);
-  apmHideSuggest(true);
+
+function apmShowPicker() {
+  const chosen = document.getElementById('apmExName').value;
+  document.getElementById('apmPanel').dataset.view = 'pick';
+  document.getElementById('apmTitle').textContent = chosen ? 'Change exercise' : 'Add an exercise';
+  document.getElementById('apmBackBtn').style.display = chosen ? '' : 'none';
+  document.getElementById('apmCancelBtn').style.display = chosen ? 'none' : '';
+  const searchEl = document.getElementById('apmSearch');
+  searchEl.value = '';
+  _apmRenderLibrary('');
+  // Not on touch screens, where focusing would cover the list with a keyboard.
+  if (window.matchMedia('(hover: hover)').matches) searchEl.focus();
 }
-function apmHideSuggest(now) {
-  const hide = () => { const b = document.getElementById('apmNameSuggest'); if (b) { b.style.display = 'none'; b.innerHTML = ''; } };
-  if (now) hide(); else setTimeout(hide, 150);
+
+function apmShowForm() {
+  document.getElementById('apmPanel').dataset.view = 'form';
+  document.getElementById('apmTitle').textContent = document.getElementById('apmExName').value;
+  document.getElementById('apmBackBtn').style.display = 'none';
+  document.getElementById('apmCancelBtn').style.display = '';
+  document.getElementById('apmFormView').scrollTop = 0;
 }
+
+// − / + beside sets, reps and rest. min, max and step come from the input.
+function apmStep(id, dir) {
+  const el = document.getElementById(id);
+  const step = Number(el.step) || 1;
+  const now = parseInt(el.value, 10);
+  const next = Number.isFinite(now) ? now + dir * step : Number(el.min);
+  el.value = clampInt(next, Number(el.min), Number(el.max));
+}
+
+function apmPickFrequency(id, value) { document.getElementById(id).value = value; }
 
 // The catalog as shipped, saved before a therapist's own exercises and edits are
 // merged in. Signing out does not reload the page, so without a reset the next
@@ -10578,7 +10583,7 @@ Object.assign(window, {
   openSidebar, closeSidebar,
   backToPatientList, filterPatients, toggleTpSection, showRealPatient,
   deleteProtocol, editProtocol, cancelEditProtocol, assignProtocol,
-  openAddProtocol, closeAddProtocol, apmSelectExercise, apmFilter, apmNameSuggest, apmPickSuggest, apmHideSuggest,
+  openAddProtocol, closeAddProtocol, apmSelectExercise, apmFilter, apmUseNewExercise, apmShowPicker, apmShowForm, apmStep, apmPickFrequency,
   showSavedModal, hideSavedModal, showNotice, confirmModal,
   openBulkAssign, bulkAssignProtocol, bapToggleAll, bapFilterPatients, _bapUpdateSubmitBtn,
   epAddCondition, epRemoveCondition, updateExerciseParamsUI,
