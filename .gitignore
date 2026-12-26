@@ -74,3 +74,6 @@ scripts/*
 !scripts/*.mjs
 public/404.html
 .npmrc
+
+# Link made by npm run preview:local
+scripts/preview/functions/node_modules
