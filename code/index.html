@@ -93,9 +93,7 @@
 <div id="signupScreen" class="screen patient-scope">
   <div class="rd-auth rd-auth--scroll">
     <div class="rd-auth-inner">
-    <!-- Step 0: credentials -->
-    <div class="signup-step" id="signupStep0">
-      <div class="rd-progress"><div class="rd-progress-seg active"></div><div class="rd-progress-seg"></div></div>
+    <div class="signup-step">
       <h1 class="rd-auth-title" data-i18n="signup.title">Create Account</h1>
       <p class="rd-auth-sub" data-i18n="signup.sub">Join Motus to start your recovery</p>
       <div id="signupError" class="rd-auth-error" style="display:none" aria-live="polite"></div>
@@ -105,111 +103,22 @@
       </div>
       <div class="rd-field">
         <div class="rd-field-labelrow"><label class="rd-label" for="signupName" data-i18n="signup.fullName">Full Name</label></div>
-        <input class="rd-input" type="text" id="signupName" placeholder="Your name" data-i18n-ph="signup.namePlaceholder" maxlength="80" onkeydown="if(event.key==='Enter') signupNextStep()" />
+        <input class="rd-input" type="text" id="signupName" placeholder="Your name" data-i18n-ph="signup.namePlaceholder" maxlength="80" onkeydown="if(event.key==='Enter') submitSignup()" />
       </div>
       <div class="rd-field">
         <div class="rd-field-labelrow"><label class="rd-label" for="signupEmail" data-i18n="auth.email">Email</label></div>
-        <input class="rd-input" type="email" id="signupEmail" placeholder="you@example.com" data-i18n-ph="auth.emailPlaceholder" onkeydown="if(event.key==='Enter') signupNextStep()" />
+        <input class="rd-input" type="email" id="signupEmail" placeholder="you@example.com" data-i18n-ph="auth.emailPlaceholder" onkeydown="if(event.key==='Enter') submitSignup()" />
       </div>
       <div class="rd-field">
         <div class="rd-field-labelrow">
           <label class="rd-label" for="signupPassword" data-i18n="auth.password">Password</label>
           <button type="button" class="rd-show-btn" onclick="rdTogglePassword('signupPassword', this)" data-i18n="auth.show">Show</button>
         </div>
-        <input class="rd-input" type="password" id="signupPassword" placeholder="Min. 8 characters" data-i18n-ph="signup.min8" onkeydown="if(event.key==='Enter') signupNextStep()" />
+        <input class="rd-input" type="password" id="signupPassword" placeholder="Min. 8 characters" data-i18n-ph="signup.min8" onkeydown="if(event.key==='Enter') submitSignup()" />
       </div>
-      <button class="rd-btn-primary rd-mt" onclick="signupNextStep()" data-i18n="signup.continue">Continue</button>
+      <button class="rd-btn-primary rd-mt" id="signupCreateBtn" onclick="submitSignup()" data-i18n="signup.createAccountBtn">Create Account</button>
       <button class="rd-link-btn" onclick="showScreen('loginScreen')"><span data-i18n="signup.haveAccount">Already have an account?</span> <span data-i18n="signup.signIn">Sign in</span></button>
       <p class="rd-auth-legal"><span data-i18n="signup.legalPre">By creating an account you agree to our</span> <a href="/tos" target="_blank" data-legal="tos" data-i18n="signup.tos">Terms of Service</a> <span data-i18n="signup.and">and</span> <a href="/privacy" target="_blank" data-legal="privacy" data-i18n="signup.privacy">Privacy Policy</a>.</p>
-    </div>
-    <!-- Step 2: data questions -->
-    <div class="signup-step" id="signupStep2" hidden>
-      <button class="rd-back-btn" onclick="signupGoToStep(0)">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
-        <span data-i18n="common.back">Back</span>
-      </button>
-      <div class="rd-progress"><div class="rd-progress-seg active"></div><div class="rd-progress-seg active"></div></div>
-      <h1 class="rd-auth-title" style="text-align:left" data-i18n="signup.quickQuestions">A few quick questions</h1>
-      <p class="rd-auth-sub" style="text-align:left; margin-bottom:20px" data-i18n="signup.step2">Step 2 of 2</p>
-      <!-- Patient fields -->
-      <div id="signupPatientFields">
-        <div class="rd-field">
-          <div class="rd-field-labelrow"><label class="rd-label" for="signupAgeRange" data-i18n="signup.ageRange">Age range</label></div>
-          <select id="signupAgeRange" class="rd-select">
-            <option value="" data-i18n="opt.select">Select...</option>
-            <option value="18-24">18-24</option>
-            <option value="25-34">25-34</option>
-            <option value="35-44">35-44</option>
-            <option value="45-54">45-54</option>
-            <option value="55-64">55-64</option>
-            <option value="65+">65+</option>
-          </select>
-        </div>
-        <div class="rd-field">
-          <div class="rd-field-labelrow"><label class="rd-label" for="signupInjuryArea" data-i18n="signup.injuryArea">Primary injury area</label></div>
-          <select id="signupInjuryArea" class="rd-select">
-            <option value="" data-i18n="opt.select">Select...</option>
-            <option value="hand-wrist" data-i18n="opt.handWrist">Hand / Wrist</option>
-            <option value="elbow" data-i18n="opt.elbow">Elbow</option>
-            <option value="shoulder" data-i18n="opt.shoulder">Shoulder</option>
-            <option value="knee" data-i18n="opt.knee">Knee</option>
-            <option value="ankle" data-i18n="opt.ankle">Ankle</option>
-            <option value="back" data-i18n="opt.back">Back</option>
-            <option value="other" data-i18n="opt.other">Other</option>
-          </select>
-        </div>
-        <div class="rd-field">
-          <div class="rd-field-labelrow"><label class="rd-label" for="signupRehabDuration" data-i18n="signup.timeInRehab">Time in rehab</label></div>
-          <select id="signupRehabDuration" class="rd-select">
-            <option value="" data-i18n="opt.select">Select...</option>
-            <option value="<1mo" data-i18n="opt.lt1mo">Less than 1 month</option>
-            <option value="1-3mo" data-i18n="opt.1to3mo">1 to 3 months</option>
-            <option value="3-6mo" data-i18n="opt.3to6mo">3 to 6 months</option>
-            <option value="6-12mo" data-i18n="opt.6to12mo">6 to 12 months</option>
-            <option value="1y+" data-i18n="opt.1yplus">More than 1 year</option>
-          </select>
-        </div>
-        <div class="rd-field">
-          <div class="rd-field-labelrow"><label class="rd-label" for="signupReferral" data-i18n="signup.referral">How did you hear about Motus?</label></div>
-          <select id="signupReferral" class="rd-select">
-            <option value="" data-i18n="opt.select">Select...</option>
-            <option value="therapist" data-i18n="opt.refTherapist">My therapist</option>
-            <option value="clinic" data-i18n="opt.refClinic">My clinic</option>
-            <option value="friend" data-i18n="opt.refFriend">Friend or family</option>
-            <option value="search" data-i18n="opt.refSearch">Web search</option>
-            <option value="social" data-i18n="opt.refSocial">Social media</option>
-            <option value="other" data-i18n="opt.other">Other</option>
-          </select>
-        </div>
-      </div>
-      <!-- Therapist fields -->
-      <div id="signupTherapistFields" hidden>
-        <div class="rd-field">
-          <div class="rd-field-labelrow"><label class="rd-label" for="signupPracticeArea" data-i18n="signup.practiceArea">Practice area</label></div>
-          <select id="signupPracticeArea" class="rd-select">
-            <option value="">Select...</option>
-            <option value="orthopedic">Orthopedic</option>
-            <option value="sports-medicine">Sports Medicine</option>
-            <option value="neurological">Neurological</option>
-            <option value="pediatric">Pediatric</option>
-            <option value="geriatric">Geriatric</option>
-            <option value="general">General / Other</option>
-          </select>
-        </div>
-        <div class="rd-field">
-          <div class="rd-field-labelrow"><label class="rd-label" for="signupYearsExp" data-i18n="signup.yearsExp">Years of experience</label></div>
-          <select id="signupYearsExp" class="rd-select">
-            <option value="">Select...</option>
-            <option value="<1yr">Less than 1 year</option>
-            <option value="1-3yr">1 to 3 years</option>
-            <option value="3-5yr">3 to 5 years</option>
-            <option value="5-10yr">5 to 10 years</option>
-            <option value="10yr+">More than 10 years</option>
-          </select>
-        </div>
-      </div>
-      <button class="rd-btn-primary rd-mt" id="signupCreateBtn" onclick="finalizeSignup()" data-i18n="signup.createAccountBtn">Create Account</button>
-      <button class="rd-btn-outline rd-mt" onclick="signupSkipData()" data-i18n="signup.skip">Skip for now</button>
     </div>
     </div>
   </div>
@@ -396,12 +305,6 @@
       <div>
         <div class="rd-home-date" id="ptHomeDate"></div>
         <div class="rd-home-greeting"><span id="patientGreeting">Good morning</span>, <span id="patientDisplayName">Welcome</span></div>
-      </div>
-      <div class="rd-streak-pill" id="streakBadge" style="display:none;">
-        <span class="rd-streak-flame"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 23c-3.6 0-8-2.4-8-8.5C4 9.8 9 4.3 11.4 2c.4-.3.9 0 .9.5-.2 3 1.6 5.2 3.2 6.8 1.5 1.5 3.5 3 3.5 5.2 0 4.5-3 8.5-7 8.5z"/></svg></span>
-        <span class="rd-streak-num" id="streakCount">0</span>
-        <span class="rd-streak-lbl" id="streakLabel" data-i18n="home.days">days</span>
-        <span id="streakBest" hidden></span>
       </div>
     </div>
     <div id="ptHomeLoadError" class="rd-auth-error" style="display:none;" aria-live="polite"></div>
@@ -1210,7 +1113,7 @@
             </div>
             <div class="apm-field">
               <label class="apm-label">Rest (sec)</label>
-              <input type="number" id="protocolRest" class="apm-input" value="30" min="5" max="300" step="5">
+              <input type="number" id="protocolRest" class="apm-input" value="30" min="0" max="300" step="5">
             </div>
           </div>
           <div class="apm-notes-field">
@@ -1406,21 +1309,6 @@
   </div>
 </div>
 
-<div id="demoVideoOverlay" class="demo-video-overlay" style="display:none;">
-  <div class="demo-video-card">
-    <button class="demo-video-close" onclick="exitDemoNoSave()">←</button>
-    <h3 class="demo-video-title">Watch Demo</h3>
-    <p class="demo-video-sub" id="demoVideoExName"></p>
-    <video id="demoVideoPlayer" class="demo-video-player" controls playsinline aria-label="Exercise demonstration video"></video>
-    <div class="demo-video-actions" id="demoVideoActions">
-      <button class="demo-video-skip" id="demoRewatchBtn" onclick="document.getElementById('demoVideoPlayer').play()" style="display:none;">Rewatch</button>
-      <button class="demo-video-skip" id="demoSkipBtn" onclick="skipDemoVideo()" disabled>Skip</button>
-      <button class="demo-video-start" id="demoStartBtn" onclick="closeDemoAndStart()" style="display:none;">Start Exercise</button>
-    </div>
-  </div>
-</div>
-
-
 <!-- ═══════════════════════════════════════════════════════
      SETTINGS SCREEN
 ═══════════════════════════════════════════════════════ -->
@@ -1468,101 +1356,6 @@
           <button type="button" class="rd-seg-btn" data-size="large" onclick="setTextSize('large')" data-i18n="set.textLarge">Large</button>
           <button type="button" class="rd-seg-btn" data-size="largest" onclick="setTextSize('largest')" data-i18n="set.textLargest">Largest</button>
         </div>
-      </div>
-    </div>
-
-    <!-- About You — patient only -->
-    <div class="settings-section" id="settingsPatientSection">
-      <div class="settings-section-title" data-i18n="set.aboutYou">About You</div>
-      <div class="settings-field">
-        <label for="settingsAgeRange" data-i18n="signup.ageRange">Age range</label>
-        <select id="settingsAgeRange" class="auth-select">
-          <option value="" data-i18n="opt.notSpecified">Not specified</option>
-          <option value="18-24">18-24</option>
-          <option value="25-34">25-34</option>
-          <option value="35-44">35-44</option>
-          <option value="45-54">45-54</option>
-          <option value="55-64">55-64</option>
-          <option value="65+">65+</option>
-        </select>
-      </div>
-      <div class="settings-field">
-        <label for="settingsInjuryArea" data-i18n="signup.injuryArea">Primary injury area</label>
-        <select id="settingsInjuryArea" class="auth-select">
-          <option value="" data-i18n="opt.notSpecified">Not specified</option>
-          <option value="hand-wrist" data-i18n="opt.handWrist">Hand / Wrist</option>
-          <option value="elbow" data-i18n="opt.elbow">Elbow</option>
-          <option value="shoulder" data-i18n="opt.shoulder">Shoulder</option>
-          <option value="knee" data-i18n="opt.knee">Knee</option>
-          <option value="ankle" data-i18n="opt.ankle">Ankle</option>
-          <option value="back" data-i18n="opt.back">Back</option>
-          <option value="other" data-i18n="opt.other">Other</option>
-        </select>
-      </div>
-      <div class="settings-field">
-        <label for="settingsRehabDuration" data-i18n="signup.timeInRehab">Time in rehab</label>
-        <select id="settingsRehabDuration" class="auth-select">
-          <option value="" data-i18n="opt.notSpecified">Not specified</option>
-          <option value="<1mo" data-i18n="opt.lt1mo">Less than 1 month</option>
-          <option value="1-3mo" data-i18n="opt.1to3mo">1 to 3 months</option>
-          <option value="3-6mo" data-i18n="opt.3to6mo">3 to 6 months</option>
-          <option value="6-12mo" data-i18n="opt.6to12mo">6 to 12 months</option>
-          <option value="1y+" data-i18n="opt.1yplus">More than 1 year</option>
-        </select>
-      </div>
-      <div class="settings-field">
-        <label for="settingsReferral" data-i18n="signup.referral">How did you hear about Motus?</label>
-        <select id="settingsReferral" class="auth-select">
-          <option value="" data-i18n="opt.notSpecified">Not specified</option>
-          <option value="therapist" data-i18n="opt.refTherapist">My therapist</option>
-          <option value="clinic" data-i18n="opt.refClinic">My clinic</option>
-          <option value="friend" data-i18n="opt.refFriend">Friend or family</option>
-          <option value="search" data-i18n="opt.refSearch">Web search</option>
-          <option value="social" data-i18n="opt.refSocial">Social media</option>
-          <option value="other" data-i18n="opt.other">Other</option>
-        </select>
-      </div>
-    </div>
-
-    <!-- Professional — therapist only -->
-    <div class="settings-section" id="settingsTherapistSection">
-      <div class="settings-section-title">Professional</div>
-      <div class="settings-field">
-        <label for="settingsOccupation">Primary occupation</label>
-        <select id="settingsOccupation" class="auth-select">
-          <option value="">Not specified</option>
-          <option value="pt">Physical Therapist</option>
-          <option value="ot">Occupational Therapist</option>
-          <option value="slp">Speech-Language Pathologist</option>
-          <option value="pta">Physical Therapist Assistant</option>
-          <option value="ota">Occupational Therapy Assistant</option>
-          <option value="athletic-trainer">Athletic Trainer</option>
-          <option value="chiropractor">Chiropractor</option>
-          <option value="other">Other</option>
-        </select>
-      </div>
-      <div class="settings-field">
-        <label for="settingsPracticeArea">Practice area</label>
-        <select id="settingsPracticeArea" class="auth-select">
-          <option value="">Not specified</option>
-          <option value="orthopedic">Orthopedic</option>
-          <option value="sports-medicine">Sports Medicine</option>
-          <option value="neurological">Neurological</option>
-          <option value="pediatric">Pediatric</option>
-          <option value="geriatric">Geriatric</option>
-          <option value="general">General / Other</option>
-        </select>
-      </div>
-      <div class="settings-field">
-        <label for="settingsYearsExp">Years of experience</label>
-        <select id="settingsYearsExp" class="auth-select">
-          <option value="">Not specified</option>
-          <option value="<1yr">Less than 1 year</option>
-          <option value="1-3yr">1 to 3 years</option>
-          <option value="3-5yr">3 to 5 years</option>
-          <option value="5-10yr">5 to 10 years</option>
-          <option value="10yr+">More than 10 years</option>
-        </select>
       </div>
     </div>
 

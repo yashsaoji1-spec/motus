@@ -80,7 +80,7 @@ service cloud.firestore {
         isAdmin()
       );
       // Self-update: role is immutable for non-admins — blocks self-promotion to therapist/admin
-      // (legitimate self-writes — name, language, demographics, consent, clinicId — never touch role).
+      // (legitimate self-writes — name, language, consent, clinicId — never touch role).
       // therapistEmail is ALSO immutable to the user themselves: knowing an invite
       // code must not let a patient attach themselves to a caseload. Only the
       // therapist may set it, and only by approving a pending request (rule below).
@@ -245,7 +245,7 @@ service cloud.firestore {
       // Only videoUrl and videoExpireAt may be updated (async video upload after session is saved).
       // Prevents retroactive modification of reps, pain, date, or other clinical fields.
       // Patients may only update video keys (async upload after save).
-      // Therapists connected to the patient may additionally set review/flag
+      // Therapists connected to the patient may additionally set review
       // fields (D-2) — but never clinical data (reps, pain, date).
       allow update: if isAuth() && (
         isAdmin() ||
@@ -253,7 +253,7 @@ service cloud.firestore {
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['videoUrl', 'videoExpireAt'])) ||
         (isTherapist() && connectedToPatient(resource.data.patientEmail) &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(
-            ['videoUrl', 'videoExpireAt', 'reviewed', 'reviewedBy', 'reviewedAt', 'flagged', 'flaggedAt']))
+            ['videoUrl', 'videoExpireAt', 'reviewed', 'reviewedBy', 'reviewedAt']))
       );
       allow delete: if isAuth() && isAdmin();
     }
@@ -274,17 +274,29 @@ service cloud.firestore {
     }
 
 
-    // -- clinicalNotes/{patientEmail} --
-    // Therapist-only notes about a patient. Patients cannot read.
-    match /clinicalNotes/{patientEmail} {
-      allow read: if isAuth() && (
-        therapistCanAccessPatient(patientEmail) ||
-        isAdmin()
-      );
-      allow write: if isAuth() && (
-        therapistCanAccessPatient(patientEmail) ||
-        isAdmin()
-      );
+    // -- clinicalNotes/{therapistEmail}:{patientEmail} --
+    // Private to the therapist who wrote them, and only while connected to the
+    // patient. Patients cannot read them, and neither can the patient's next therapist.
+    //
+    // Older notes are stored under {patientEmail} alone. Those stay readable and
+    // deletable by their last author, so the app can move them to the new id.
+    match /clinicalNotes/{noteId} {
+      function isOwnNote(note) {
+        return note.therapistEmail == myEmail() &&
+          noteId == myEmail() + ':' + note.patientEmail &&
+          therapistCanAccessPatient(note.patientEmail);
+      }
+      function isOwnLegacyNote() {
+        return resource.data.updatedBy == myEmail() && therapistCanAccessPatient(noteId);
+      }
+      // resource is null when there is no note yet, which the app has to be able to see.
+      allow get: if isAuth() && isTherapist() &&
+        (resource == null || isOwnNote(resource.data) || isOwnLegacyNote());
+      allow create: if isAuth() && isOwnNote(request.resource.data);
+      allow update: if isAuth() && isOwnNote(resource.data) && isOwnNote(request.resource.data);
+      allow delete: if isAuth() && isTherapist() &&
+        (resource == null || isOwnNote(resource.data) || isOwnLegacyNote());
+      allow read, write: if isAuth() && isAdmin();
     }
 
 
@@ -345,10 +357,13 @@ service cloud.firestore {
 
 
     // -- customExercises (auto-id, field: createdBy) --
-    // Any auth user reads (exercises are loaded into the protocol catalog for all therapists).
-    // Therapists create their own; only creator or admin can modify/delete.
+    // Private to the therapist who created them: a name can hold patient details.
+    // Patients get the name from their own protocol, not from here.
     match /customExercises/{exerciseId} {
-      allow read: if isAuth();
+      allow read: if isAuth() && (
+        (isTherapist() && resource.data.createdBy == myEmail()) ||
+        isAdmin()
+      );
       allow create: if isAuth() && isTherapist() &&
         request.resource.data.createdBy == myEmail();
       allow update, delete: if isAuth() && (
