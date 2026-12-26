@@ -3631,8 +3631,6 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .sidebar .no-patients { margin: 16px; }
 .patient-item { border-radius: 0; border: none; border-bottom: 1px solid var(--border); padding: 16px 20px; background: var(--surface); }
 .main-panel { padding: 16px; display: none; flex: 1; overflow-y: auto; }
-#therapistScreen.tp-mobile-detail .sidebar { display: none; }
-#therapistScreen.tp-mobile-detail .main-panel { display: block; }
 .tp-mobile-back-btn { background: none; border: none; color: var(--accent); font-weight: 600; font-size: 0.82rem; cursor: pointer; padding: 0 0 12px 0; font-family: inherit; display: block; transition: color 0.15s; }
 .tp-mobile-back-btn:hover { color: var(--accent-hover); }
 .stats-row { grid-template-columns: repeat(2, 1fr); gap: 10px; }
@@ -3707,8 +3705,6 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
   }
   .patient-item:hover { background: var(--surface-alt); }
   .main-panel { padding: 32px; display: block; flex: 1; }
-  #therapistScreen.tp-mobile-detail .sidebar { display: flex; }
-  #therapistScreen.tp-mobile-detail .main-panel { display: block; }
   .tp-mobile-back-btn { display: none; }
 
   /* Calibration — side by side */
@@ -8417,3 +8413,62 @@ body:has(#manualCamScreen.active) {
    is working. */
 #connectCheckBtn[hidden] { display: none; }
 
+/* ── Therapist side below 1024px ─────────────────────────────────────────────
+   The desktop layout is three full-height columns. Here it shows one thing at a
+   time: the patient list, or the main panel (chart, inbox, thread) once
+   .tp-mobile-detail is set. The nav rail becomes a bar along the bottom.
+   Everything is inside media queries, so desktop never sees it. */
+.tp-mobile-back { display: none; }
+@media (max-width: 1023px) {
+  #therapistScreen .rd-plist,
+  #therapistScreen .main-panel {
+    width: 100%; height: auto; flex: 1; min-height: 0;
+  }
+  #therapistScreen .rd-plist { border-right: none; padding: max(env(safe-area-inset-top, 0px), 20px) 16px 20px; }
+  #therapistScreen .main-panel { display: none; padding: env(safe-area-inset-top, 0px) 0 0; }
+  #therapistScreen.tp-mobile-detail .rd-plist { display: none; }
+  #therapistScreen.tp-mobile-detail .main-panel { display: block; }
+  #therapistScreen .th-inbox,
+  #therapistScreen .th-thread { height: 100%; }
+
+  /* Bottom bar */
+  #therapistScreen .rd-rail {
+    order: 1; flex-direction: row; width: 100%; height: auto; overflow: visible;
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
+  }
+  /* Sign out is in Settings, one tap away. */
+  #therapistScreen .rd-rail-brand,
+  #therapistScreen .rd-rail-spacer,
+  #therapistScreen .rd-rail-profile { display: none; }
+  #therapistScreen .rd-rail-nav { flex-direction: row; flex: 3; min-width: 0; }
+  #therapistScreen .rd-rail-item {
+    position: relative; flex: 1; min-width: 0; flex-direction: column; justify-content: center;
+    gap: 3px; padding: 6px 2px; text-align: center; line-height: 1.2;
+    font-size: calc(12px * var(--font-scale));
+  }
+  #therapistScreen .rd-rail-badge { position: absolute; top: 2px; left: calc(50% + 6px); margin: 0; }
+
+  /* Patient chart */
+  .tp-mobile-back { display: block; padding: 8px 16px 0; }
+  .tp-mobile-back-btn { padding: 0; }
+  #therapistScreen .patient-detail { max-width: none; padding: 12px 16px 32px; }
+}
+@media (max-width: 640px) {
+  #therapistScreen .pd-header { flex-wrap: wrap; }
+  #therapistScreen .pd-header-meta { min-width: 0; }
+  #therapistScreen .pd-header-actions { flex-basis: 100%; flex-wrap: wrap; }
+  #therapistScreen .pd-header-actions .tp-btn { flex: 1; min-height: 44px; }
+  #therapistScreen .pd-columns { grid-template-columns: minmax(0, 1fr); }
+  #therapistScreen .pd-card { padding: 16px; }
+  #therapistScreen .pd-card-header { flex-wrap: wrap; gap: 8px; }
+  #therapistScreen .th-inbox-header { padding: 20px 16px 12px; }
+  #therapistScreen .th-inbox-list { padding: 8px 4px 16px; }
+  #therapistScreen .th-thread-header,
+  #therapistScreen .th-thread-body,
+  #therapistScreen .th-thread-composer { padding-left: 16px; padding-right: 16px; }
+}
+@media (max-width: 768px) {
+  /* The form shrank to nothing between the exercise list and the demo video, hiding
+     the name, sets and reps fields. Let the body scroll instead. */
+  .apm-body > * { flex-shrink: 0; }
+}
