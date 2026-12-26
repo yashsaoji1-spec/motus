@@ -71,6 +71,7 @@ logs/
 # Misc
 !scripts/
 scripts/*
+!scripts/preview/
 !scripts/*.mjs
 public/404.html
 .npmrc
