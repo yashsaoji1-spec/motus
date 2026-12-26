@@ -6,7 +6,7 @@
 //   window from Storage and clears their references in Firestore.
 //
 // Data model (keys): users/{email}, protocols/{patientEmail}, calibration/{patientEmail},
-// clinicalNotes/{patientEmail}, jointTracking/{patientEmail}, connections/{therapistEmail}={patients:[]},
+// clinicalNotes/{therapistEmail}:{patientEmail} (older ones: {patientEmail}), jointTracking/{patientEmail}, connections/{therapistEmail}={patients:[]},
 // sessions (patientEmail field, setData[].videoStoragePath, videoStoragePath, date),
 // messages/messageThreads (participants[] + to/from), therapistLibrary/{therapistEmail},
 // therapistCodes (email field), customExercises (createdBy field), clinics (ownerEmail/therapists[]),
@@ -76,7 +76,7 @@ async function deletePatient(email, userData) {
     db.collection('users').doc(email),
     db.collection('protocols').doc(email),
     db.collection('calibration').doc(email),
-    db.collection('clinicalNotes').doc(email),
+    db.collection('clinicalNotes').doc(email), // older notes, stored under the patient alone
     db.collection('jointTracking').doc(email),
     db.collection('connections').doc(email), // harmless if absent
     // Any outstanding join request. Left behind it becomes a ghost row on a
@@ -84,6 +84,7 @@ async function deletePatient(email, userData) {
     // would half-recreate the deleted user's doc.
     db.collection('connectionRequests').doc(email),
   ]);
+  await deleteByQuery(db.collection('clinicalNotes').where('patientEmail', '==', email));
   await deleteByQuery(db.collection('sessions').where('patientEmail', '==', email));
   await deleteMessagesAndThreads(email);
   await deleteStoragePrefix(`sessions/${email}/`);
@@ -91,7 +92,7 @@ async function deletePatient(email, userData) {
 
 // ── therapist cascade ────────────────────────────────────────────────────────
 // Deletes the THERAPIST's own artifacts and disconnects their patients. Also deletes
-// the clinicalNotes the therapist authored about those patients. PRESERVES patient-owned
+// the clinicalNotes the therapist authored, about current and former patients. PRESERVES patient-owned
 // records (each patient's protocols + sessions) — deleting a therapist must not destroy a
 // patient's own care history. (Flagged design decision — see deployment notes.)
 async function deleteTherapist(email) {
@@ -101,7 +102,6 @@ async function deleteTherapist(email) {
     try { await db.collection('users').doc(p).update({ therapistEmail: FieldValue.delete() }); }
     catch (e) { console.warn('[delete] clear patient therapistEmail:', e.message); }
     await deleteDocs([
-      db.collection('clinicalNotes').doc(p), // therapist-authored notes
       // Deleting a therapist detaches their patients, which is a disconnect by
       // another name — so it has to wipe prescriptions for the same reason the
       // disconnect paths do. Left behind, this therapist's plan would follow
@@ -118,6 +118,7 @@ async function deleteTherapist(email) {
     db.collection('connections').doc(email),
     db.collection('therapistLibrary').doc(email),
   ]);
+  await deleteByQuery(db.collection('clinicalNotes').where('updatedBy', '==', email));
   // therapistCodes is the old shared clinic-code collection, retired when
   // per-patient invites landed. Cleaning only that one left every code this
   // therapist had actually issued live: a patient could still redeem one and
@@ -451,18 +452,21 @@ const MESSAGE_RETENTION_DAYS = 14;
 
 exports.expireMessages = onSchedule('every 24 hours', async () => {
   const cutoff = new Date(Date.now() - MESSAGE_RETENTION_DAYS * 86400000);
-  // timestamp is a Firestore serverTimestamp. Documents written before that
-  // field existed, or with it still resolving, sort as null and are skipped —
-  // an unsent-yet write must not be deleted out from under its own callback.
-  const snap = await db.collection('messages').where('timestamp', '<', cutoff).get();
-  if (snap.empty) {
+  // The app writes timestamp as an ISO string (see sendMessage in code/app.js).
+  // Firestore never matches a string against a Date, so each form needs its own query.
+  const messages = db.collection('messages');
+  const snaps = await Promise.all([
+    messages.where('timestamp', '<', cutoff.toISOString()).get(),
+    messages.where('timestamp', '<', cutoff).get(),
+  ]);
+  const docs = snaps.flatMap((s) => s.docs);
+  if (!docs.length) {
     console.log('[expireMessages] nothing older than', MESSAGE_RETENTION_DAYS, 'days');
     return;
   }
 
   // Batches cap at 500 writes.
   let deleted = 0;
-  const docs = snap.docs;
   for (let i = 0; i < docs.length; i += 450) {
     const batch = db.batch();
     docs.slice(i, i + 450).forEach((d) => batch.delete(d.ref));

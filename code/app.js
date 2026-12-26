@@ -824,7 +824,7 @@ let _exercisesProtocols = [];
 let editingProtocolId = null;
 let editingPatientEmail = null;
 let _viewingPatientEmail = null;
-let _cnSaveTimer = null;
+let _cn = null; // the open clinical notes editor: see loadClinicalNotes
 var activeSheetProtocol = null;
 let _protoPatientEmail = null;
 let _apmNewExCat = false;
@@ -1088,6 +1088,8 @@ auth.onAuthStateChanged(async (firebaseUser) => {
     _stopInactivityTimer();
     // Covers every sign-out route (button, timeout, expired session), not just logout().
     unsubscribeMessageListeners();
+    resetExerciseCatalog();
+    _cn = null;
     stopWatchingConnectApproval();
     showScreen('loginScreen');
     return;
@@ -2281,7 +2283,8 @@ function logout() {
   if (mpCamera) { mpCamera.stop(); mpCamera = null; }
   if (restTimerInterval) { clearInterval(restTimerInterval); restTimerInterval = null; }
   sessionStorage.removeItem('motus_screen');
-  auth.signOut();
+  // Give unsaved clinical notes a moment to land; never let a dead connection block signing out.
+  Promise.race([saveClinicalNotes(), new Promise(r => setTimeout(r, 2000))]).then(() => auth.signOut());
   // onAuthStateChanged resets currentUser/currentRole and shows loginScreen
 }
 
@@ -5736,6 +5739,7 @@ function subscribeTherapistBadges(therapistEmail) {
 
 // ── Mobile therapist panel helpers ────────────────────────────────────────────
 function backToPatientList() {
+  saveClinicalNotes();
   _viewingPatientEmail = null;
   setThRailActive('patients');
   if (_msgThreadUnsub) { _msgThreadUnsub(); _msgThreadUnsub = null; }
@@ -5799,15 +5803,20 @@ function toggleTpSection(id) {
   if (id === 'tps-messages' && !el.classList.contains('collapsed')) {
     const thread = document.getElementById('therapistMsgThread');
     if (thread) requestAnimationFrame(() => { thread.scrollTop = thread.scrollHeight; });
+    if (_viewingPatientEmail) markRead(currentUser.email, _viewingPatientEmail).catch(() => {});
   }
 }
 
 async function showRealPatient(patient) {
+  saveClinicalNotes(); // the chart being left may have unsaved typing
   _viewingPatientEmail = patient.email;
   const [sessions, protocols] = await Promise.all([
     getPatientSessions(patient.email),
     getProtocols(patient.email)
   ]);
+  // Another patient was opened while this one loaded. Drawing now would put this
+  // chart on screen while the app believes the other patient is open.
+  if (_viewingPatientEmail !== patient.email) return;
   const panel = document.getElementById('mainPanel');
   const _status = computePatientStatus(sessions); // D-2
   window._reviewPatient = patient;
@@ -5979,16 +5988,12 @@ async function showRealPatient(patient) {
   }
 
   loadClinicalNotes(patient.email);
-  const cnEditor = document.getElementById('clinicalNotesEditor');
-  if (cnEditor) {
-    cnEditor.addEventListener('input', () => {
-      clearTimeout(_cnSaveTimer);
-      _cnSaveTimer = setTimeout(saveClinicalNotes, 1500);
-    });
-  }
 
-  await markRead(currentUser.email, patient.email);
+  const thread = document.getElementById('therapistMsgThread');
   const archived = await isThreadArchived(currentUser.email, patient.email);
+  // Same guard as above: past this point the panel may hold a different chart, and
+  // wiring its Send button would address messages to the wrong patient.
+  if (!thread || !thread.isConnected) return;
   const sendBtn = document.getElementById('therapistMsgSend');
   const msgInput = document.getElementById('therapistMsgInput');
   if (archived && sendBtn && msgInput) {
@@ -6108,39 +6113,102 @@ function sanitizeNotesHtml(html) {
   });
 }
 
-async function loadClinicalNotes(patientEmail) {
+// Notes belong to the therapist who wrote them, so the id names both people. A
+// patient's next therapist starts with a blank page instead of inheriting them.
+function clinicalNotesRef(patientEmail) {
+  return db.collection('clinicalNotes').doc(`${currentUser.email}:${patientEmail}`);
+}
+
+// Notes used to be stored under the patient's email alone. The rules only open one
+// of those to the therapist who wrote it; for anyone else it counts as no note.
+async function getLegacyClinicalNotes(patientEmail) {
   try {
     const doc = await db.collection('clinicalNotes').doc(patientEmail).get();
-    const editor = document.getElementById('clinicalNotesEditor');
-    if (doc.exists && doc.data().html && editor) {
-      editor.innerHTML = sanitizeNotesHtml(doc.data().html);
-    }
+    return doc.exists ? doc : null;
   } catch (e) {
-    if (e.code !== 'permission-denied') console.error('[Motus] loadClinicalNotes failed:', e);
+    if (e.code === 'permission-denied') return null;
+    throw e;
   }
 }
 
-async function saveClinicalNotes() {
-  const patientEmail = _viewingPatientEmail;
-  if (!patientEmail) return;
+// Ties the editor on screen to its patient. Saving goes through this object, never
+// through "whoever is open now", which can change before the save timer fires.
+async function loadClinicalNotes(patientEmail) {
   const editor = document.getElementById('clinicalNotesEditor');
   if (!editor) return;
-  const html = sanitizeNotesHtml(editor.innerHTML);
-  if (html === '<br>' || html === '') {
-    try { await db.collection('clinicalNotes').doc(patientEmail).delete(); } catch (_) {}
+  const notes = {
+    patientEmail, therapistEmail: currentUser.email, ref: clinicalNotesRef(patientEmail),
+    editor, dirty: false, legacy: false, timer: null,
+  };
+  _cn = notes;
+  // Locked until the saved note is in: typing over a note that has not arrived yet
+  // would replace it.
+  editor.contentEditable = 'false';
+  try {
+    await _cnSaving; // reopening the same chart must not read the note mid-save
+    let doc = await notes.ref.get();
+    if (!doc.exists) {
+      doc = await getLegacyClinicalNotes(patientEmail);
+      notes.legacy = !!doc;
+    }
+    if (doc && doc.data().html) editor.innerHTML = sanitizeNotesHtml(doc.data().html);
+  } catch (e) {
+    console.error('[Motus] loadClinicalNotes failed:', e);
+    editor.dataset.placeholder = 'Could not load notes. Reopen this patient to try again.';
     return;
   }
+  editor.contentEditable = 'true';
+  editor.addEventListener('input', () => {
+    notes.dirty = true;
+    clearTimeout(notes.timer);
+    notes.timer = setTimeout(() => saveClinicalNotes(notes), 1500);
+  });
+}
+
+// Saves run one after another so an older one can never land on top of a newer one.
+let _cnSaving = Promise.resolve();
+
+function saveClinicalNotes(notes = _cn) {
+  if (!notes || !notes.dirty || !currentUser) return _cnSaving;
+  clearTimeout(notes.timer);
+  notes.dirty = false;
+  const html = sanitizeNotesHtml(notes.editor.innerHTML);
+  _cnSaving = _cnSaving.then(() => writeClinicalNotes(notes, html));
+  return _cnSaving;
+}
+
+async function writeClinicalNotes(notes, html) {
+  const { patientEmail, therapistEmail, ref } = notes;
   try {
-    await db.collection('clinicalNotes').doc(patientEmail).set({
-      html,
-      updatedBy: currentUser.email,
-      updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-    });
+    if (html === '<br>' || html === '') {
+      await ref.delete();
+    } else {
+      await ref.set({
+        html,
+        patientEmail,
+        therapistEmail,
+        updatedBy: therapistEmail,
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+      });
+    }
+    // The note now lives under its new id. Left behind, the old copy would come
+    // back the next time this one is emptied.
+    if (notes.legacy) {
+      await db.collection('clinicalNotes').doc(patientEmail).delete();
+      notes.legacy = false;
+    }
     await writeAuditLog('clinical_notes_update', patientEmail);
   } catch (e) {
     console.error('[Motus] saveClinicalNotes failed:', e);
+    notes.dirty = true;
+    showNotice('Your clinical notes were not saved. Check your connection and try again.');
   }
 }
+
+// Closing the tab or switching apps should not cost the last second of typing.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') saveClinicalNotes();
+});
 
 function toggleShExpand(id) {
   document.getElementById(id)?.classList.toggle('sh-expanded');
@@ -6679,9 +6747,22 @@ function apmHideSuggest(now) {
   if (now) hide(); else setTimeout(hide, 150);
 }
 
+// The catalog as shipped, saved before a therapist's own exercises and edits are
+// merged in. Signing out does not reload the page, so without a reset the next
+// therapist on the same computer would see the previous one's exercise names.
+let _shippedCatalog = null;
+function resetExerciseCatalog() {
+  if (!_shippedCatalog) return;
+  PROTOCOL_CATALOG.splice(0, PROTOCOL_CATALOG.length, ..._shippedCatalog.map(e => ({ ...e })));
+  Object.keys(exerciseLabels).forEach(id => { delete exerciseLabels[id]; });
+  Object.assign(exerciseLabels, BUILTIN_NAMES_EN);
+  _exerciseDemos = null;
+}
+
 async function _apmLoadCustomExercises() {
+  if (!_shippedCatalog) _shippedCatalog = PROTOCOL_CATALOG.map(e => ({ ...e }));
   try {
-    const snap = await db.collection('customExercises').get();
+    const snap = await db.collection('customExercises').where('createdBy', '==', currentUser.email).get();
     snap.forEach(doc => {
       const d = doc.data();
       if (!PROTOCOL_CATALOG.find(e => e.id === d.id)) {
@@ -8685,8 +8766,9 @@ function subscribeThread(containerId, myEmail, otherEmail, emptyMsg) {
     .onSnapshot(snap => {
       const el2 = document.getElementById(containerId);
       if (!el2) return;
-      // Mark incoming messages as read — we're actively viewing the thread
-      markRead(myEmail, otherEmail).catch(() => {});
+      // The sender sees "Read", so only claim it when the thread is on screen. In a
+      // patient's chart it sits in a section that starts collapsed.
+      if (!el2.closest('.tp-colsec.collapsed')) markRead(myEmail, otherEmail).catch(() => {});
       const thread = snap.docs.map(d => ({ id: d.id, ...d.data() }))
         .filter(m => (m.from === myEmail && m.to === otherEmail) || (m.from === otherEmail && m.to === myEmail));
       const html = _renderThreadHtml(thread, myEmail);
@@ -8758,8 +8840,10 @@ async function disconnectFromTherapist() {
 }
 
 async function disconnectPatient(patientEmail) {
-  if (!await confirmModal('Disconnect this patient? Their assigned exercises will be deleted and they will lose messaging. Session history is kept. This cannot be undone.')) return;
+  if (!await confirmModal('Disconnect this patient? Their assigned exercises will be deleted and they will lose messaging. Session history is kept. Your clinical notes are kept too, but you can only open them if this patient reconnects with you. This cannot be undone.')) return;
   const threadId = getThreadId(currentUser.email, patientEmail);
+  // Notes can only be written while connected, so finish any pending save first.
+  await saveClinicalNotes();
   try {
     // Wipe the prescriptions while still connected — write access to
     // protocols/{patient} depends on the connection, so this cannot wait until

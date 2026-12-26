@@ -10,7 +10,7 @@ import {
   assertSucceeds,
 } from '@firebase/rules-unit-testing';
 import {
-  setDoc, doc, addDoc, collection, getDoc, deleteDoc,
+  setDoc, doc, addDoc, collection, getDoc, getDocs, deleteDoc, query, where,
 } from 'firebase/firestore';
 import { describe, it, beforeAll, afterAll, beforeEach } from 'vitest';
 
@@ -141,5 +141,82 @@ describe('protocols — self-delete on disconnect', () => {
     await assertFails(setDoc(doc(db, 'protocols', 'pat@x.com'), {
       items: [{ exerciseType: 'squat', sets: 99 }],
     }));
+  });
+});
+
+// Notes follow the therapist who wrote them, not the patient. Before, a patient's
+// next therapist opened the previous one's private notes.
+describe('clinicalNotes — private to their author', () => {
+  const note = (therapistEmail) => ({
+    html: 'note', therapistEmail, updatedBy: therapistEmail, patientEmail: 'pat@x.com',
+  });
+  beforeEach(async () => {
+    await seed('users', 'pat@x.com', { role: 'patient' });
+    await seed('users', 'old@x.com', { role: 'therapist' });
+    await seed('users', 'new@x.com', { role: 'therapist' });
+    await seed('connections', 'old@x.com', { patients: [] });
+    await seed('connections', 'new@x.com', { patients: ['pat@x.com'] });
+  });
+
+  it('lets a connected therapist write, read and delete their own note', async () => {
+    const ref = doc(as('n', 'new@x.com'), 'clinicalNotes', 'new@x.com:pat@x.com');
+    await assertSucceeds(getDoc(ref)); // none yet
+    await assertSucceeds(setDoc(ref, note('new@x.com')));
+    await assertSucceeds(setDoc(ref, note('new@x.com')));
+    await assertSucceeds(getDoc(ref));
+    await assertSucceeds(deleteDoc(ref));
+  });
+
+  it('hides the previous therapist\'s note from the next one', async () => {
+    await seed('clinicalNotes', 'old@x.com:pat@x.com', note('old@x.com'));
+    const ref = doc(as('n', 'new@x.com'), 'clinicalNotes', 'old@x.com:pat@x.com');
+    await assertFails(getDoc(ref));
+    await assertFails(setDoc(ref, note('new@x.com')));
+    await assertFails(deleteDoc(ref));
+    await assertFails(getDocs(query(collection(as('n', 'new@x.com'), 'clinicalNotes'),
+      where('patientEmail', '==', 'pat@x.com'))));
+  });
+
+  it('closes a note to its author once disconnected', async () => {
+    await seed('clinicalNotes', 'old@x.com:pat@x.com', note('old@x.com'));
+    const ref = doc(as('o', 'old@x.com'), 'clinicalNotes', 'old@x.com:pat@x.com');
+    await assertFails(getDoc(ref));
+    await assertFails(setDoc(ref, note('old@x.com')));
+  });
+
+  it('opens an older note, stored under the patient alone, only to its author', async () => {
+    await seed('clinicalNotes', 'pat@x.com', { html: 'x', updatedBy: 'old@x.com' });
+    const ref = doc(as('n', 'new@x.com'), 'clinicalNotes', 'pat@x.com');
+    await assertFails(getDoc(ref));
+    await assertFails(deleteDoc(ref));
+    await seed('clinicalNotes', 'pat@x.com', { html: 'x', updatedBy: 'new@x.com' });
+    await assertSucceeds(getDoc(ref));
+    await assertSucceeds(deleteDoc(ref));
+  });
+
+  it('never lets the patient read a note about them', async () => {
+    await seed('clinicalNotes', 'new@x.com:pat@x.com', note('new@x.com'));
+    await assertFails(getDoc(doc(as('p', 'pat@x.com'), 'clinicalNotes', 'new@x.com:pat@x.com')));
+  });
+});
+
+describe('customExercises — private to their creator', () => {
+  beforeEach(async () => {
+    await seed('users', 'a@x.com', { role: 'therapist' });
+    await seed('users', 'b@x.com', { role: 'therapist' });
+    await seed('users', 'pat@x.com', { role: 'patient' });
+    await seed('customExercises', 'ex1', { id: 'custom_1', name: 'Stretch for J.', createdBy: 'a@x.com' });
+  });
+  const mine = (uid, email) => getDocs(query(
+    collection(as(uid, email), 'customExercises'), where('createdBy', '==', 'a@x.com')));
+
+  it('lets the creator list their own', async () => { await assertSucceeds(mine('a', 'a@x.com')); });
+  it('blocks another therapist and a patient', async () => {
+    await assertFails(mine('b', 'b@x.com'));
+    await assertFails(getDoc(doc(as('b', 'b@x.com'), 'customExercises', 'ex1')));
+    await assertFails(mine('p', 'pat@x.com'));
+  });
+  it('blocks listing everyone\'s', async () => {
+    await assertFails(getDocs(collection(as('a', 'a@x.com'), 'customExercises')));
   });
 });
