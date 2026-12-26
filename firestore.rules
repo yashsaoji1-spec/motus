@@ -181,17 +181,36 @@ service cloud.firestore {
 
 
     // -- connections/{therapistEmail} --
-    // Therapist manages their own connection list.
-    // Patients can update (but not create/delete) to add themselves via connect code.
+    // A therapist's caseload. connectedToPatient() trusts this list, so being on it
+    // is what opens a patient's records.
     match /connections/{therapistEmail} {
-      allow read: if isAuth() && (myEmail() == therapistEmail || isAdmin() || myEmail() in resource.data.patients);
+      // Patients cannot read it: it holds the email of everyone else on the caseload.
+      allow read: if isAuth() && (myEmail() == therapistEmail || isAdmin());
       // Only the therapist who owns the caseload (or an admin) may write it. The
       // patient self-serve create/update paths that used to live here are gone:
       // they let anyone holding an invite code add themselves to a caseload with
       // no approval. Patients now file a connectionRequests doc instead.
-      allow create: if isAuth() && (myEmail() == therapistEmail || isAdmin());
+      //
+      // The therapist may only add someone whose own account already names them as
+      // the therapist, which can only be set by approving that patient's pending
+      // request (see THE APPROVAL GATE above). Without this check a therapist could
+      // list any patient's email and read their records.
+      function caseload(d) { return d.get('patients', []); }
+      function addsOneApprovedPatient(before, after) {
+        return after.size() == before.size() + 1 &&
+          after == before.concat([after[after.size() - 1]]) &&
+          get(/databases/$(database)/documents/users/$(after[after.size() - 1]))
+            .data.get('therapistEmail', '') == therapistEmail;
+      }
+      allow create: if isAuth() && (isAdmin() || (isTherapist() && myEmail() == therapistEmail && (
+        caseload(request.resource.data) == [] ||
+        addsOneApprovedPatient([], caseload(request.resource.data))
+      )));
       allow delete: if isAuth() && (myEmail() == therapistEmail || isAdmin());
-      allow update: if isAuth() && (myEmail() == therapistEmail || isAdmin());
+      allow update: if isAuth() && (isAdmin() || (isTherapist() && myEmail() == therapistEmail && (
+        caseload(resource.data).hasAll(caseload(request.resource.data)) ||
+        addsOneApprovedPatient(caseload(resource.data), caseload(request.resource.data))
+      )));
       // A departing patient may remove THEMSELVES from the caseload — the other
       // half of self-disconnect. Deliberately narrow: patients is the only field
       // touched, the caller was on the list before, is not on it after, and the
@@ -325,7 +344,13 @@ service cloud.firestore {
         myEmail() == resource.data.from ||
         isAdmin()
       );
-      allow create: if isAuth() && myEmail() in request.resource.data.participants
+      // The sender is always the caller, and participants are the two people the
+      // message is between, so nobody can write a message in someone else's name.
+      allow create: if isAuth()
+        && request.resource.data.from == myEmail()
+        && request.resource.data.to != myEmail()
+        && request.resource.data.participants.size() == 2
+        && request.resource.data.participants.hasAll([request.resource.data.from, request.resource.data.to])
         && (!('text' in request.resource.data) || request.resource.data.text.size() <= 2000)
         && (
           !('threadId' in request.resource.data) ||

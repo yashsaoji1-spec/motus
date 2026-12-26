@@ -11,6 +11,7 @@ import {
 } from '@firebase/rules-unit-testing';
 import {
   setDoc, doc, addDoc, collection, getDoc, getDocs, deleteDoc, query, where,
+  updateDoc, arrayUnion, arrayRemove, deleteField,
 } from 'firebase/firestore';
 import { describe, it, beforeAll, afterAll, beforeEach } from 'vitest';
 
@@ -218,5 +219,89 @@ describe('customExercises — private to their creator', () => {
   });
   it('blocks listing everyone\'s', async () => {
     await assertFails(getDocs(collection(as('a', 'a@x.com'), 'customExercises')));
+  });
+});
+
+// Being on a therapist's list is what opens a patient's records, so the list can
+// only grow through a request the patient filed.
+describe('connections — only patients who asked can be added', () => {
+  const list = (email) => doc(as(email, email), 'connections', 'ther@x.com');
+  const add = (email, patient) =>
+    setDoc(list(email), { patients: arrayUnion(patient) }, { merge: true });
+  const request = (therapistEmail) => seed('connectionRequests', 'pat@x.com', {
+    patientEmail: 'pat@x.com', therapistEmail, status: 'pending',
+  });
+  beforeEach(async () => {
+    await seed('users', 'ther@x.com', { role: 'therapist' });
+    await seed('users', 'pat@x.com', { role: 'patient' });
+    await seed('users', 'other@x.com', { role: 'patient', therapistEmail: 'ther@x.com' });
+    await seed('sessions', 's1', { patientEmail: 'pat@x.com', pain: 5 });
+  });
+
+  it('blocks adding a patient who never asked, with or without an existing list', async () => {
+    await assertFails(add('ther@x.com', 'pat@x.com'));
+    await seed('connections', 'ther@x.com', { patients: ['other@x.com'] });
+    await assertFails(add('ther@x.com', 'pat@x.com'));
+    await assertFails(setDoc(list('ther@x.com'), { patients: ['pat@x.com'] }));
+    await assertFails(setDoc(list('ther@x.com'), { patients: ['pat@x.com', 'other@x.com'] }));
+    await assertFails(getDoc(doc(as('t', 'ther@x.com'), 'sessions', 's1')));
+  });
+
+  it('blocks a patient whose request went to another therapist', async () => {
+    await request('someone@x.com');
+    await assertFails(updateDoc(doc(as('t', 'ther@x.com'), 'users', 'pat@x.com'), { therapistEmail: 'ther@x.com' }));
+    await assertFails(add('ther@x.com', 'pat@x.com'));
+  });
+
+  // Same writes, same order, as approvePatientRequest() in code/app.js.
+  it.each([[null], [['other@x.com']]])('lets the therapist approve a request (list before: %s)', async (before) => {
+    if (before) await seed('connections', 'ther@x.com', { patients: before });
+    await request('ther@x.com');
+    const db = as('t', 'ther@x.com');
+    await assertSucceeds(updateDoc(doc(db, 'users', 'pat@x.com'), { therapistEmail: 'ther@x.com' }));
+    await assertSucceeds(add('ther@x.com', 'pat@x.com'));
+    await assertSucceeds(updateDoc(doc(db, 'connectionRequests', 'pat@x.com'), { status: 'approved' }));
+    await assertSucceeds(getDoc(doc(db, 'sessions', 's1')));
+    await assertSucceeds(add('ther@x.com', 'pat@x.com')); // approving twice is harmless
+  });
+
+  it('lets the therapist remove a patient, but not take them back without a new request', async () => {
+    await seed('users', 'pat@x.com', { role: 'patient', therapistEmail: 'ther@x.com' });
+    await seed('connections', 'ther@x.com', { patients: ['pat@x.com', 'other@x.com'] });
+    await seed('connectionRequests', 'pat@x.com', {
+      patientEmail: 'pat@x.com', therapistEmail: 'ther@x.com', status: 'approved',
+    });
+    const db = as('t', 'ther@x.com');
+    await assertSucceeds(updateDoc(doc(db, 'users', 'pat@x.com'), { therapistEmail: deleteField() }));
+    await assertSucceeds(updateDoc(list('ther@x.com'), { patients: arrayRemove('pat@x.com') }));
+    await assertFails(add('ther@x.com', 'pat@x.com'));
+  });
+
+  it('hides the list from patients on it, who can still leave', async () => {
+    await seed('connections', 'ther@x.com', { patients: ['pat@x.com', 'other@x.com'] });
+    await assertFails(getDoc(list('pat@x.com')));
+    await assertFails(updateDoc(list('pat@x.com'), { patients: arrayRemove('other@x.com') }));
+    await assertSucceeds(updateDoc(list('pat@x.com'), { patients: arrayRemove('pat@x.com') }));
+  });
+});
+
+describe('messages — sender cannot be faked', () => {
+  const send = (email, msg) => addDoc(collection(as(email, email), 'messages'), {
+    text: 'hi', read: false, threadId: 'pat@x.com:ther@x.com',
+    from: 'pat@x.com', to: 'ther@x.com', participants: ['pat@x.com', 'ther@x.com'], ...msg,
+  });
+  it('lets each person send as themselves', async () => {
+    await assertSucceeds(send('pat@x.com', {}));
+    await assertSucceeds(send('ther@x.com', {
+      from: 'ther@x.com', to: 'pat@x.com', participants: ['ther@x.com', 'pat@x.com'],
+    }));
+  });
+  it('blocks sending as the other person', async () => {
+    await assertFails(send('pat@x.com', { from: 'ther@x.com', to: 'pat@x.com' }));
+  });
+  it('blocks slipping a message into a conversation it is not part of', async () => {
+    await assertFails(send('pat@x.com', { participants: ['pat@x.com', 'someone@x.com'] }));
+    await assertFails(send('pat@x.com', { participants: ['pat@x.com', 'ther@x.com', 'someone@x.com'] }));
+    await assertFails(send('pat@x.com', { to: 'pat@x.com', participants: ['pat@x.com', 'ther@x.com'] }));
   });
 });
