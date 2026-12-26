@@ -8,6 +8,7 @@
     "dev:audit": "vite --mode audit",
     "build": "vite build",
     "preview": "vite preview",
+    "preview:local": "node scripts/preview/run.mjs",
     "test": "echo \"Error: no test specified\" && exit 1",
     "test:unit": "vitest run tests/compliance",
     "test:rules": "firebase emulators:exec --only firestore 'vitest run tests/rules --no-file-parallelism'",

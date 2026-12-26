@@ -326,9 +326,6 @@ const I18N = {
     'admin.approveError': 'Could not approve therapist — try again.',
     // Therapist protocol modal
     'th.patients': 'Patients',
-    'th.loadingConvos': 'Loading conversations…',
-    'th.noPatientsYet': 'No patients connected yet.',
-    'th.noMessagesYet': 'No messages yet',
     'th.needsReview': 'Needs review',
     'th.pendingRequests': 'Requests to join',
     'th.pendingLoadFailed': "Couldn't load join requests. Refresh to try again.",
@@ -349,11 +346,11 @@ const I18N = {
     'th.lastActive': 'Active {ago}',
     'th.avgPain': 'avg pain {v}',
     'th.noSessionsYet': 'No sessions yet',
-    'th.reviewN': 'Review {n}',
-    'th.painReported': 'Pain reported: {level}',
+    'th.review': 'Review',
+    'th.highPainOf': 'High pain: {n} out of 10',
     'th.markReviewed': 'Mark reviewed',
     'th.reviewTitle': 'Sessions to review',
-    'th.reviewAllDone': 'All caught up — nothing to review.',
+    'th.reviewAllDone': 'Nothing to review. A session shows up here when a patient reports pain of 7 or more out of 10.',
     'th.markAllReviewed': 'Mark all reviewed',
     'th.assignSaving': 'Saving…',
     'th.protocolSaved': 'Exercise saved',
@@ -625,9 +622,6 @@ const I18N = {
     'admin.approving': 'Aprobando…',
     'admin.approveError': 'No se pudo aprobar al terapeuta — inténtalo de nuevo.',
     'th.patients': 'Pacientes',
-    'th.loadingConvos': 'Cargando conversaciones…',
-    'th.noPatientsYet': 'Aún no hay pacientes conectados.',
-    'th.noMessagesYet': 'Sin mensajes aún',
     'th.needsReview': 'Requiere revisión',
     'th.pendingRequests': 'Solicitudes para unirse',
     'th.pendingLoadFailed': 'No se pudieron cargar las solicitudes. Actualiza para reintentar.',
@@ -648,11 +642,11 @@ const I18N = {
     'th.lastActive': 'Activo {ago}',
     'th.avgPain': 'dolor prom. {v}',
     'th.noSessionsYet': 'Sin sesiones aún',
-    'th.reviewN': 'Revisar {n}',
-    'th.painReported': 'Dolor reportado: {level}',
+    'th.review': 'Revisar',
+    'th.highPainOf': 'Dolor alto: {n} de 10',
     'th.markReviewed': 'Marcar revisado',
     'th.reviewTitle': 'Sesiones por revisar',
-    'th.reviewAllDone': 'Todo al día — nada por revisar.',
+    'th.reviewAllDone': 'Nada por revisar. Una sesión aparece aquí cuando un paciente reporta un dolor de 7 o más de 10.',
     'th.markAllReviewed': 'Marcar todo como revisado',
     'th.assignSaving': 'Guardando…',
     'th.protocolSaved': 'Protocolo guardado',
@@ -1496,6 +1490,7 @@ window.addEventListener('popstate', (e) => {
 
 function showScreen(screenId) {
   closeSidebar();
+  closeMessagePanel();
   // Record the screen in browser history unless we're *responding* to Back.
   if (!_navFromPopstate) {
     const entry = { motusScreen: screenId };
@@ -4858,15 +4853,13 @@ function sessionNeedsReview(s) {
   return _p !== null && _p >= HIGH_PAIN;
 }
 
-// Returns { needsReview, level: 'flag'|'stale'|'ok', count, text } for a patient.
+// Returns { needsReview, level: 'flag'|'stale'|'ok', text } for a patient.
 function computePatientStatus(sessions) {
   const now = Date.now();
-  const recent14 = sessions.filter(s => (now - new Date(s.date).getTime()) < 14 * 86400000);
-  const toReview = recent14.filter(sessionNeedsReview);
   const last = sessions.length ? sessions[sessions.length - 1] : null;
   const daysSince = last ? Math.floor((now - new Date(last.date).getTime()) / 86400000) : null;
-  if (toReview.length > 0) {
-    return { needsReview: true, level: 'flag', count: toReview.length,
+  if (sessions.some(sessionNeedsReview)) {
+    return { needsReview: true, level: 'flag',
       text: t('th.highPain') };
   }
   if (daysSince === null) return { needsReview: false, level: 'stale', text: t('th.noSessionsYet') };
@@ -4900,13 +4893,12 @@ async function openReviewDialog(patientEmail) {
   overlay.className = 'rd-review-overlay';
   overlay.onclick = (e) => { if (e.target === overlay) closeReviewDialog(); };
   const items = toReview.map(s => {
-    const bucket = painBucketLabel(sessionPainValue(s));
     const when = new Date(s.date).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
     const sid = escapeHtml(s.id);
     return `<div class="rd-review-item" data-sid="${sid}">
       <div class="rd-review-item-main">
         <div class="rd-review-item-when">${escapeHtml(when)}</div>
-        <div class="rd-review-item-pain">${t('th.painReported', { level: escapeHtml(bucket) })}</div>
+        <div class="rd-review-item-pain">${t('th.highPainOf', { n: Number(sessionPainValue(s).toFixed(1)) })}</div>
       </div>
       <div class="rd-review-item-actions">
         <button class="rd-review-done" onclick="reviewMarkDone(this, '${sid}')">${t('th.markReviewed')}</button>
@@ -4919,9 +4911,9 @@ async function openReviewDialog(patientEmail) {
       <button class="rd-review-close" onclick="closeReviewDialog()" aria-label="Close">×</button>
     </div>
     <div class="rd-review-list">${items || `<div class="rd-review-empty">${t('th.reviewAllDone')}</div>`}</div>
-    <div class="rd-review-footer">
+    ${items ? `<div class="rd-review-footer">
       <button class="rd-review-alldone" onclick="reviewMarkAll()">${t('th.markAllReviewed')}</button>
-    </div>
+    </div>` : ''}
   </div>`;
   document.body.appendChild(overlay);
 }
@@ -4941,6 +4933,7 @@ async function reviewMarkDone(btn, sid) {
   const list = document.querySelector('#reviewDialogOverlay .rd-review-list');
   if (list && !list.querySelector('.rd-review-item')) {
     list.innerHTML = `<div class="rd-review-empty">${t('th.reviewAllDone')}</div>`;
+    document.querySelector('#reviewDialogOverlay .rd-review-footer')?.remove();
   }
 }
 
@@ -5050,6 +5043,9 @@ async function loadConnectedPatients() {
     ]);
     rows.push({ patient, sessions, unread, status: computePatientStatus(sessions) });
   }
+  // Someone waiting for an answer comes first within each group: this list is the
+  // only place a new message shows, so it must not sit below the fold.
+  rows.sort((a, b) => (b.unread > 0) - (a.unread > 0));
   const needs = rows.filter(r => r.status.needsReview);
   const rest = rows.filter(r => !r.status.needsReview);
 
@@ -5125,11 +5121,12 @@ function buildPatientRow(r) {
       <div class="patient-row-sub ${subClass}">${escapeHtml(status.text)}</div>
     </div>
     ${status.needsReview ? '<span class="patient-row-review-dot" title="Needs review"></span>' : ''}
-    <span class="patient-row-dot" ${unread > 0 ? '' : 'hidden'}></span>`;
+    <span class="patient-row-unread" title="Unread messages" ${unread > 0 ? '' : 'hidden'}>
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span class="patient-row-unread-n">${unread}</span>
+    </span>`;
   btn.onclick = () => {
     document.querySelectorAll('.patient-row').forEach(x => x.classList.remove('patient-row--active'));
     btn.classList.add('patient-row--active');
-    setThRailActive('patients');
     closeSidebar();
     showRealPatient(patient);
   };
@@ -5142,38 +5139,32 @@ function buildPatientRow(r) {
 function applyUnreadUI() {
   const counts = _unreadByPatient;
 
-  // Patient-list rows (this part already worked — it is why Maria's dot showed).
   document.querySelectorAll('.patient-row').forEach(row => {
-    const pEmail = row.dataset.patientEmail;
-    if (!pEmail) return;
-    const dot = row.querySelector('.patient-row-dot');
-    if (!dot) return;
-    if ((counts[pEmail] || 0) > 0) dot.removeAttribute('hidden'); else dot.setAttribute('hidden', '');
+    const pill = row.querySelector('.patient-row-unread');
+    if (!pill) return;
+    const n = counts[row.dataset.patientEmail] || 0;
+    pill.querySelector('.patient-row-unread-n').textContent = String(n);
+    pill.hidden = n === 0;
   });
 
-  // Sidebar "Messages" item. #thMsgBadge existed in the markup and was styled but
-  // nothing ever wrote to it, so the sidebar never showed unread at all.
+  // The Message button on the open chart.
+  const btnBadge = document.getElementById('pdMsgBadge');
+  if (btnBadge) {
+    const n = counts[_viewingPatientEmail] || 0;
+    btnBadge.textContent = String(n);
+    btnBadge.hidden = n === 0;
+    btnBadge.parentElement.setAttribute('aria-label', n > 0 ? `Message, ${n} unread` : 'Message');
+  }
+
+  // Total on the Patients tab, which is all a phone shows while a chart is open.
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
   const badge = document.getElementById('thMsgBadge');
   if (badge) {
     badge.textContent = total > 99 ? '99+' : String(total);
-    if (total > 0) badge.removeAttribute('hidden'); else badge.setAttribute('hidden', '');
+    badge.hidden = total === 0;
   }
-  const navItem = document.getElementById('thNavMessages');
-  if (navItem) navItem.setAttribute('aria-label', total > 0 ? `Messages, ${total} unread` : 'Messages');
-
-  // Inbox rows, when the Messages screen is the one on display.
-  document.querySelectorAll('.th-inbox-row').forEach(row => {
-    const pEmail = row.dataset.patientEmail;
-    if (!pEmail) return;
-    const n = counts[pEmail] || 0;
-    row.classList.toggle('unread', n > 0);
-    let b = row.querySelector('.th-inbox-badge');
-    if (n > 0) {
-      if (!b) { b = document.createElement('span'); b.className = 'th-inbox-badge'; row.appendChild(b); }
-      b.textContent = String(n);
-    } else if (b) { b.remove(); }
-  });
+  const navItem = document.getElementById('thNavPatients');
+  if (navItem) navItem.setAttribute('aria-label', total > 0 ? `Patients, ${total} unread message${total === 1 ? '' : 's'}` : 'Patients');
 }
 
 function subscribeTherapistBadges(therapistEmail) {
@@ -5186,20 +5177,14 @@ function subscribeTherapistBadges(therapistEmail) {
       snap.forEach(d => { const from = d.data().from; counts[from] = (counts[from] || 0) + 1; });
       _unreadByPatient = counts;
       applyUnreadUI();
-      // This snapshot carries unread docs only, so it can't supply the inbox's
-      // preview text or timestamp. Re-render the inbox when it is the visible
-      // screen so the preview keeps up with the badge. No write happens here, so
-      // this cannot re-trigger itself.
-      if (document.getElementById('thInboxList')) openTherapistMessages();
     }, () => {});
 }
 
 // ── Mobile therapist panel helpers ────────────────────────────────────────────
 function backToPatientList() {
   saveClinicalNotes();
+  closeMessagePanel();
   _viewingPatientEmail = null;
-  setThRailActive('patients');
-  if (_msgThreadUnsub) { _msgThreadUnsub(); _msgThreadUnsub = null; }
   document.getElementById('therapistScreen').classList.remove('tp-mobile-detail');
   document.querySelectorAll('.patient-row').forEach(r => r.classList.remove('patient-row--active'));
   const panel = document.getElementById('mainPanel');
@@ -5257,17 +5242,14 @@ function toggleTpSection(id) {
   if (el.classList.contains('collapsed')) resetSessionHistoryCap(el);
   // Let Chart.js redraw if a chart section was just revealed
   window.dispatchEvent(new Event('resize'));
-  // Scroll message thread to bottom when Messages section is expanded
-  if (id === 'tps-messages' && !el.classList.contains('collapsed')) {
-    const thread = document.getElementById('therapistMsgThread');
-    if (thread) requestAnimationFrame(() => { thread.scrollTop = thread.scrollHeight; });
-    if (_viewingPatientEmail) markRead(currentUser.email, _viewingPatientEmail).catch(() => {});
-  }
 }
 
 async function showRealPatient(patient) {
   saveClinicalNotes(); // the chart being left may have unsaved typing
   _viewingPatientEmail = patient.email;
+  // An open message panel follows the chart. Left on the last patient, it would
+  // invite sending one person's message to another.
+  if (_thMsgPatient && _thMsgPatient !== patient.email) openMessagePanel(patient.email, patient.name);
   const [sessions, protocols] = await Promise.all([
     getPatientSessions(patient.email),
     getProtocols(patient.email)
@@ -5276,11 +5258,9 @@ async function showRealPatient(patient) {
   // chart on screen while the app believes the other patient is open.
   if (_viewingPatientEmail !== patient.email) return;
   const panel = document.getElementById('mainPanel');
-  const _status = computePatientStatus(sessions); // D-2
   window._reviewPatient = patient;
-  const reviewBtnHtml = _status.needsReview
-    ? `<button class="tp-btn tp-btn-review" onclick="openReviewDialog('${escJsAttr(patient.email)}')">${t('th.reviewN', { n: _status.count })}</button>`
-    : '';
+  const toReview = sessions.filter(sessionNeedsReview).length;
+  const reviewBtnHtml = `<button class="tp-btn" onclick="openReviewDialog('${escJsAttr(patient.email)}')"${toReview ? ` aria-label="${t('th.review')}, ${toReview}"` : ''}>${t('th.review')}${toReview ? `<span class="pd-btn-badge">${toReview}</span>` : ''}</button>`;
 
   // Vitals
   const sevenDaysAgo = new Date(Date.now() - 7 * 86400000);
@@ -5376,7 +5356,7 @@ async function showRealPatient(patient) {
         </div>
         <div class="pd-header-actions">
           ${reviewBtnHtml}
-          <button class="tp-btn" onclick="messagePatient('${safeEmail}')">Message</button>
+          <button class="tp-btn" id="pdMsgBtn" onclick="toggleMessagePanel('${safeEmail}','${escJsAttr(patient.name || '')}')">Message<span class="pd-btn-badge" id="pdMsgBadge" hidden></span></button>
         </div>
       </header>
 
@@ -5408,7 +5388,7 @@ async function showRealPatient(patient) {
           <ul class="pd-protocol-list">${protocolRowsHtml}</ul>
         </section>
 
-        <section class="pd-card">
+        <section class="pd-card pd-card--pain">
           <header class="pd-card-header" style="display:flex;align-items:center;justify-content:space-between">
             <h2>Pain Index</h2>
             <div class="pain-range-toggle">
@@ -5424,7 +5404,6 @@ async function showRealPatient(patient) {
       ${makeCollapsible('history', 'Session History', buildSessionHistory(sessions, patient.name), false)}
       ${makeCollapsible('exbreak', 'Per-Exercise Breakdown', buildExerciseBreakdown(adhResultT.exercises, sessions), false)}
       ${makeCollapsible('notes', 'Clinical Notes', buildClinicalNotes(), false)}
-      ${makeCollapsible('messages', 'Messages', buildMessagePanel(patient.email), false)}
       <!-- Destructive, and unrelated to reviewing the patient — so it sits at the
            very bottom rather than beside Message in the header, where it was one
            slip away from every routine action. -->
@@ -5451,40 +5430,13 @@ async function showRealPatient(patient) {
 
   loadClinicalNotes(patient.email);
 
-  const thread = document.getElementById('therapistMsgThread');
-  const archived = await isThreadArchived(currentUser.email, patient.email);
-  // Same guard as above: past this point the panel may hold a different chart, and
-  // wiring its Send button would address messages to the wrong patient.
-  if (!thread || !thread.isConnected) return;
-  const sendBtn = document.getElementById('therapistMsgSend');
-  const msgInput = document.getElementById('therapistMsgInput');
-  if (archived && sendBtn && msgInput) {
-    sendBtn.disabled = true;
-    msgInput.disabled = true;
-    msgInput.placeholder = 'This conversation has been archived.';
-  } else if (sendBtn) {
-    sendBtn.onclick = async () => {
-      const input = document.getElementById('therapistMsgInput');
-      await sendMessage(currentUser.email, patient.email, input.value);
-      input.value = '';
-    };
-  }
-  subscribeThread('therapistMsgThread', currentUser.email, patient.email, `Send a message to ${(patient.name || '').split(' ')[0] || 'your patient'}`);
+  applyUnreadUI();
   updateExerciseParamsUI(null, null);
 }
 
 function selectPatient(email) {
   const row = document.querySelector(`.patient-row[data-patient-email="${CSS.escape(email)}"]`);
   if (row) row.click();
-}
-
-function messagePatient(email) {
-  // Expand the Messages collapsible in the current patient panel
-  const msgSection = document.getElementById('tps-messages');
-  if (msgSection) {
-    if (msgSection.classList.contains('collapsed')) toggleTpSection('tps-messages');
-    msgSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }
 }
 
 function assignExercisesTo(email) {
@@ -8221,9 +8173,7 @@ function subscribeThread(containerId, myEmail, otherEmail, emptyMsg) {
     .onSnapshot(snap => {
       const el2 = document.getElementById(containerId);
       if (!el2) return;
-      // The sender sees "Read", so only claim it when the thread is on screen. In a
-      // patient's chart it sits in a section that starts collapsed.
-      if (!el2.closest('.tp-colsec.collapsed')) markRead(myEmail, otherEmail).catch(() => {});
+      markRead(myEmail, otherEmail).catch(() => {});
       const thread = snap.docs.map(d => ({ id: d.id, ...d.data() }))
         .filter(m => (m.from === myEmail && m.to === otherEmail) || (m.from === otherEmail && m.to === myEmail));
       const html = _renderThreadHtml(thread, myEmail);
@@ -8388,115 +8338,80 @@ async function sendMessageFromPatient() {
   }
 }
 
-// ── Therapist-side panel builder ──────────────────────────────────────────────
+// ── Therapist messages: a panel beside the patient's chart ───────────────────
 
-function buildMessagePanel(patientEmail) {
-  return `<div class="therapist-msg-panel">
-    <div class="therapist-msg-thread" id="therapistMsgThread"></div>
-    <div class="therapist-msg-input-wrap">
-      <input type="text" id="therapistMsgInput" class="therapist-msg-input" placeholder="Send a message…" />
-      <button id="therapistMsgSend" class="therapist-msg-send">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
-        <span>${t('msg.send')}</span>
-      </button>
-    </div>
-  </div>`;
+const _thMsgDrafts = {};   // unsent text by patient, so closing the panel doesn't lose it
+let _thMsgPatient = null;  // email of the patient whose panel is open
+
+function toggleMessagePanel(patientEmail, patientName) {
+  if (_thMsgPatient === patientEmail) closeMessagePanel();
+  else openMessagePanel(patientEmail, patientName);
 }
 
-// Highlight one rail nav item by its data-nav value ("patients"/"messages"/…), clearing the others.
-function setThRailActive(nav) {
-  document.querySelectorAll('#therapistScreen .rd-rail-nav .rd-rail-item').forEach(i =>
-    i.classList.toggle('active', i.getAttribute('data-nav') === nav));
-}
-
-// Therapist Messages tab → a real conversations inbox in the main panel.
-async function openTherapistMessages() {
-  const panel = document.getElementById('mainPanel');
-  if (!panel) return;
+async function openMessagePanel(patientEmail, patientName) {
   const me = currentUser.email;
-  setThRailActive('messages');
-  showMainPanelOnMobile();
-  document.querySelectorAll('.patient-row').forEach(r => r.classList.remove('patient-row--active'));
+  const name = patientName || patientEmail;
+  const first = name.split(' ')[0];
+  const thread = document.getElementById('thMsgThread');
+  const input = document.getElementById('thMsgInput');
+  const err = document.getElementById('thMsgError');
 
-  panel.innerHTML = `<div class="th-inbox">
-      <header class="th-inbox-header"><h1 class="th-inbox-title">Messages</h1></header>
-      <div class="th-inbox-list" id="thInboxList"><div class="th-inbox-empty">${escapeHtml(t('th.loadingConvos'))}</div></div>
-    </div>`;
+  if (_thMsgPatient) _thMsgDrafts[_thMsgPatient] = input.value;
+  _thMsgPatient = patientEmail;
+  document.getElementById('thMsgAvatar').textContent =
+    name.split(/[\s@.]+/).filter(Boolean).map(w => w[0]).slice(0, 2).join('').toUpperCase();
+  document.getElementById('thMsgName').textContent = name;
+  thread.innerHTML = '';
+  err.style.display = 'none';
+  input.value = _thMsgDrafts[patientEmail] || '';
+  input.placeholder = `Message ${first}…`;
+  input.disabled = false;
+  thMsgToggleSend();
+  document.getElementById('therapistScreen').classList.add('th-msg-open');
+  input.focus();
+  subscribeThread('thMsgThread', me, patientEmail, `Send a message to ${first}`);
 
-  const patients = await getConnectedPatients(me).catch(() => []);
-  let msgs = [];
+  if (await isThreadArchived(me, patientEmail) && _thMsgPatient === patientEmail) {
+    input.disabled = true;
+    input.placeholder = 'This conversation has been archived.';
+    thMsgToggleSend();
+  }
+}
+
+function closeMessagePanel() {
+  if (!_thMsgPatient) return;
+  _thMsgDrafts[_thMsgPatient] = document.getElementById('thMsgInput').value;
+  _thMsgPatient = null;
+  document.getElementById('therapistScreen').classList.remove('th-msg-open');
+  if (_msgThreadUnsub) { _msgThreadUnsub(); _msgThreadUnsub = null; }
+  document.getElementById('pdMsgBtn')?.focus({ preventScroll: true });
+}
+
+function thMsgToggleSend() {
+  const input = document.getElementById('thMsgInput');
+  document.getElementById('thMsgSend').disabled = input.disabled || !input.value.trim();
+}
+
+async function sendMessageFromTherapist() {
+  const to = _thMsgPatient;
+  const input = document.getElementById('thMsgInput');
+  const err = document.getElementById('thMsgError');
+  const text = input.value;
+  if (!to || input.disabled || !text.trim()) return;
+  err.style.display = 'none';
+  input.value = '';
+  thMsgToggleSend();
   try {
-    // array-contains only (no orderBy) so no composite index is required; sort client-side.
-    const snap = await db.collection('messages').where('participants', 'array-contains', me).get();
-    msgs = snap.docs.map(d => d.data()).sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
-  } catch (e) { console.warn('[Motus] inbox message load failed:', e); }
-
-  const byPatient = {};
-  msgs.forEach(m => {
-    const other = m.from === me ? m.to : m.from;
-    if (!byPatient[other]) byPatient[other] = { last: m, unread: 0 }; // desc sort → first seen is newest
-    if (m.to === me && !m.read) byPatient[other].unread++;
-  });
-
-  const rows = patients.map(p => {
-    const info = byPatient[p.email];
-    return { p, last: info ? info.last : null, unread: info ? info.unread : 0,
-             ts: info && info.last ? new Date(info.last.timestamp).getTime() : 0 };
-  }).sort((a, b) => (b.unread > 0) - (a.unread > 0) || b.ts - a.ts);
-
-  const list = document.getElementById('thInboxList');
-  if (!list) return;
-  if (!rows.length) { list.innerHTML = `<div class="th-inbox-empty">${escapeHtml(t('th.noPatientsYet'))}</div>`; return; }
-
-  list.innerHTML = rows.map(r => {
-    const initials = (r.p.name || '').split(' ').filter(Boolean).map(w => w[0]).slice(0, 2).join('').toUpperCase();
-    const preview = r.last ? (r.last.from === me ? 'You: ' : '') + r.last.text : t('th.noMessagesYet');
-    const time = r.last ? timeAgo(r.last.timestamp) : '';
-    return `<button class="th-inbox-row${r.unread ? ' unread' : ''}" data-patient-email="${escapeHtml(r.p.email)}" onclick="openTherapistThread('${escJsAttr(r.p.email)}','${escJsAttr(r.p.name || '')}')">
-        <div class="th-inbox-avatar">${escapeHtml(initials)}</div>
-        <div class="th-inbox-meta">
-          <div class="th-inbox-row-top"><span class="th-inbox-name">${escapeHtml(r.p.name || r.p.email)}</span><span class="th-inbox-time">${escapeHtml(time)}</span></div>
-          <div class="th-inbox-preview">${escapeHtml(preview)}</div>
-        </div>
-        ${r.unread ? `<span class="th-inbox-badge">${r.unread}</span>` : ''}
-      </button>`;
-  }).join('');
-
-  // The rows above come from a one-off read; reconcile them against the live
-  // counts so a message that arrived mid-render is not shown as already read.
-  applyUnreadUI();
-  // Cheap no-op when already subscribed to this therapist's messages, but it
-  // guarantees the listener exists even if Messages is the first screen opened.
-  if (!_msgPatientBadgesUnsub) subscribeTherapistBadges(me);
-}
-
-// Open a single conversation (from the inbox) as a focused thread in the main panel.
-function openTherapistThread(patientEmail, patientName) {
-  const panel = document.getElementById('mainPanel');
-  if (!panel) return;
-  const me = currentUser.email;
-  const first = (patientName || '').split(' ')[0] || 'your patient';
-  const initials = (patientName || '').split(' ').filter(Boolean).map(w => w[0]).slice(0, 2).join('').toUpperCase();
-  panel.innerHTML = `<div class="th-thread">
-      <header class="th-thread-header">
-        <button class="th-thread-back" onclick="openTherapistMessages()" aria-label="Back to messages"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg></button>
-        <div class="th-thread-avatar">${escapeHtml(initials)}</div>
-        <div class="th-thread-name">${escapeHtml(patientName || patientEmail)}</div>
-        <button class="th-thread-open" onclick="selectPatient('${escJsAttr(patientEmail)}')">Open chart</button>
-      </header>
-      <div class="th-thread-body msg-thread" id="thInboxThread"></div>
-      <div class="th-thread-composer">
-        <input type="text" id="thInboxInput" class="th-thread-input" placeholder="Message ${escapeHtml(first)}…" autocomplete="off" />
-        <button class="th-thread-send" id="thInboxSend" aria-label="Send"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg></button>
-      </div>
-    </div>`;
-  showMainPanelOnMobile();
-  subscribeThread('thInboxThread', me, patientEmail, `Send a message to ${first}`);
-  const input = document.getElementById('thInboxInput');
-  const send = document.getElementById('thInboxSend');
-  const doSend = async () => { const v = input.value; if (!v.trim()) return; input.value = ''; await sendMessage(me, patientEmail, v); };
-  if (send) send.onclick = doSend;
-  if (input) { input.onkeydown = (e) => { if (e.key === 'Enter') doSend(); }; input.focus(); }
+    await sendMessage(currentUser.email, to, text);
+  } catch (e) {
+    console.error('[Motus] message send failed:', e);
+    // Give the text back, to the patient it was written for.
+    if (_thMsgPatient !== to) { _thMsgDrafts[to] = text; return; }
+    if (!input.value) input.value = text;
+    thMsgToggleSend();
+    err.textContent = t('msg.sendError');
+    err.style.display = 'block';
+  }
 }
 
 function showSidebarTooltip(anchor, text) {
@@ -9778,9 +9693,7 @@ const TUTORIAL_STEPS = {
     { target: '.rd-plist-invite-btn', title: 'Invite a patient',
       text: 'Create a one-time code for one patient. They enter it in the app, then you approve them.' },
     { target: '#patientRows', title: 'Your patients',
-      text: 'Tap a patient to assign exercises and see their sessions and pain. Anyone who reports high pain is listed first, under Needs review.' },
-    { target: '#thNavMessages', title: 'Messages',
-      text: 'Read and answer messages from your patients.' },
+      text: 'Tap a patient to assign exercises, message them, and see their sessions and pain. Anyone who reports high pain is listed first, under Needs review. A speech bubble means they sent you a message.' },
     { target: '#thNavLibrary', title: 'Exercise Library',
       text: 'Browse the exercises you can assign, and record a demo video to go with each one.' },
     { type: 'finish' },
@@ -10013,9 +9926,9 @@ Object.assign(window, {
   openVideoModal, openSessionVideo, closeVideoModal, downloadSessionVideo,
 
   // Therapist panel
-  openInviteModal, closeInviteModal, cancelConnectRequest, checkConnectApproval, stopWatchingConnectApproval, openTherapistMessages, openTherapistThread, refreshPatientList,
+  openInviteModal, closeInviteModal, cancelConnectRequest, checkConnectApproval, stopWatchingConnectApproval, refreshPatientList,
   createPatientInvite, loadPatientInvites, copyInviteCode, revokePatientInvite,
-  selectPatient, messagePatient, assignExercisesTo, cnFormat, saveClinicalNotes,
+  toggleMessagePanel, closeMessagePanel, sendMessageFromTherapist, thMsgToggleSend, assignExercisesTo, cnFormat, saveClinicalNotes,
   openReviewDialog, closeReviewDialog, reviewMarkDone, reviewMarkAll,
 
   // ML Trainer

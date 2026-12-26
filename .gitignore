@@ -62,6 +62,7 @@ angle_tracking/
 # Build/debug artifacts
 .firebase/
 firestore-debug.log
+firebase-debug.log
 report.html
 report.json
 test-results/
@@ -71,6 +72,10 @@ logs/
 # Misc
 !scripts/
 scripts/*
+!scripts/preview/
 !scripts/*.mjs
 public/404.html
 .npmrc
+
+# Link made by npm run preview:local
+scripts/preview/functions/node_modules
