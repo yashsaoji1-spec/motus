@@ -5762,10 +5762,11 @@ function filterPatients(query) {
   });
 }
 
-function enableMobilePatientDetail(panel) {
-  if (window.innerWidth >= 1024) return;
+// Below 1024px the therapist sees one thing at a time: the patient list, or whatever
+// is in the main panel. Wider than that the CSS ignores this class and shows both, so
+// it is set at every width and rotating a tablet lands on the right view.
+function showMainPanelOnMobile() {
   document.getElementById('therapistScreen').classList.add('tp-mobile-detail');
-  panel.insertAdjacentHTML('afterbegin', '<div style="margin-bottom:16px;"><button class="tp-mobile-back-btn" style="padding:0" onclick="backToPatientList()">← All Patients</button></div>');
 }
 
 async function getPatientSessions(patientEmail) {
@@ -5975,6 +5976,10 @@ async function showRealPatient(patient) {
       </div>
     </div>`;
 
+  // Before the pain chart is drawn: a chart cannot size itself inside a hidden panel.
+  panel.insertAdjacentHTML('afterbegin', '<div class="tp-mobile-back"><button class="tp-mobile-back-btn" onclick="backToPatientList()">← All Patients</button></div>');
+  showMainPanelOnMobile();
+
   if (sessions.length > 0) {
     window._painChartSessions = sessions;
     renderPainChart(sessions, 30);
@@ -6008,7 +6013,6 @@ async function showRealPatient(patient) {
     };
   }
   subscribeThread('therapistMsgThread', currentUser.email, patient.email, `Send a message to ${(patient.name || '').split(' ')[0] || 'your patient'}`);
-  enableMobilePatientDetail(panel);
   updateExerciseParamsUI(null, null);
 }
 
@@ -8960,6 +8964,7 @@ async function openTherapistMessages() {
   if (!panel) return;
   const me = currentUser.email;
   setThRailActive('messages');
+  showMainPanelOnMobile();
   document.querySelectorAll('.patient-row').forEach(r => r.classList.remove('patient-row--active'));
 
   panel.innerHTML = `<div class="th-inbox">
@@ -9034,6 +9039,7 @@ function openTherapistThread(patientEmail, patientName) {
         <button class="th-thread-send" id="thInboxSend" aria-label="Send"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg></button>
       </div>
     </div>`;
+  showMainPanelOnMobile();
   subscribeThread('thInboxThread', me, patientEmail, `Send a message to ${first}`);
   const input = document.getElementById('thInboxInput');
   const send = document.getElementById('thInboxSend');

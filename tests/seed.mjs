@@ -79,7 +79,7 @@ async function run() {
 
   // therapistLibrary (custom exercise) so My Exercises is non-empty
   await db.doc('therapistLibrary/therapist@demo.test').set({
-    customExercises: [], hiddenIds: [], editedBuiltIns: {},
+    customExercises: [], hiddenIds: [], editedBuiltIns: [],
   });
 
   // clinic doc — fields mirrored exactly from createClinic() in code/app.js (line 1377)
