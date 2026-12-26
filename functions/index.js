@@ -9,8 +9,9 @@
 // clinicalNotes/{therapistEmail}:{patientEmail} (older ones: {patientEmail}), jointTracking/{patientEmail}, connections/{therapistEmail}={patients:[]},
 // sessions (patientEmail field, setData[].videoStoragePath, videoStoragePath, date),
 // messages/messageThreads (participants[] + to/from), therapistLibrary/{therapistEmail},
-// therapistCodes (email field), customExercises (createdBy field), clinics (ownerEmail/therapists[]),
-// clinicInvites (invitedBy/inviteeEmail), clinicLibrary/{clinicId}.
+// therapistCodes (email field), customExercises (createdBy field).
+// clinics, clinicInvites and clinicLibrary belong to a feature that was removed; only
+// the account-deletion cleanup below still touches them.
 
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { onSchedule } = require('firebase-functions/v2/scheduler');
@@ -130,6 +131,9 @@ async function deleteTherapist(email) {
   // nobody else is permitted to act on it.
   await deleteByQuery(db.collection('connectionRequests').where('therapistEmail', '==', email));
   await deleteByQuery(db.collection('customExercises').where('createdBy', '==', email));
+
+  // The clinics feature is gone, but documents it wrote may still exist and name this
+  // person. Remove this block once those three collections are confirmed empty.
   await deleteByQuery(db.collection('clinicInvites').where('invitedBy', '==', email));
   await deleteByQuery(db.collection('clinicInvites').where('inviteeEmail', '==', email));
 

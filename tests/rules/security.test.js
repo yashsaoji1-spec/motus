@@ -360,19 +360,18 @@ describe('users — no harvesting, no self-attaching', () => {
   });
 });
 
-describe('clinics — joining is not taking over', () => {
-  beforeEach(async () => {
-    await seed('users', 'join@x.com', { role: 'therapist' });
+describe('clinics — the feature is gone', () => {
+  it('leaves nothing readable or writable, even for an owner or an admin', async () => {
+    await seed('users', 'own@x.com', { role: 'therapist' });
+    await seed('users', 'adm@x.com', { role: 'admin' });
     await seed('clinics', 'c1', { ownerEmail: 'own@x.com', therapists: ['own@x.com'], name: 'C' });
-  });
-  it('lets a therapist join and leave', async () => {
-    const ref = doc(as('j', 'join@x.com'), 'clinics', 'c1');
-    await assertSucceeds(updateDoc(ref, { therapists: arrayUnion('join@x.com') }));
-    await assertSucceeds(updateDoc(ref, { therapists: arrayRemove('join@x.com') }));
-  });
-  it('blocks setting yourself as owner while joining', async () => {
-    await assertFails(updateDoc(doc(as('j', 'join@x.com'), 'clinics', 'c1'), {
-      therapists: arrayUnion('join@x.com'), ownerEmail: 'join@x.com',
-    }));
+    await seed('clinicInvites', 'i1', { inviteeEmail: 'own@x.com', status: 'pending' });
+    await seed('clinicLibrary', 'c1', { sharedExercises: [] });
+    for (const [uid, email] of [['o', 'own@x.com'], ['a', 'adm@x.com']]) {
+      for (const [col, id] of [['clinics', 'c1'], ['clinicInvites', 'i1'], ['clinicLibrary', 'c1']]) {
+        await assertFails(getDoc(doc(as(uid, email), col, id)));
+        await assertFails(setDoc(doc(as(uid, email), col, 'new'), { ownerEmail: email, therapists: [email] }));
+      }
+    }
   });
 });
