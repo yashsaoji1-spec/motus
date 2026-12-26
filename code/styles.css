@@ -7444,9 +7444,6 @@ body:has(#manualCamScreen.active) {
 .rd-plist-rows .patient-row-review-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--rd-danger); flex-shrink: 0; }
 .rd-plist-rows .patient-row--review .patient-row-avatar { background: #FBE8DE; color: var(--rd-danger); }
 .rd-plist-rows .no-patients, .rd-plist-rows .no-patients-match { padding: 16px; color: var(--rd-text2); font-size: calc(14px * var(--font-scale)); text-align: center; }
-/* D-2 review button in detail header */
-.patient-detail .tp-btn-review { background: var(--rd-danger); border-color: var(--rd-danger); color: #fff; }
-.patient-detail .tp-btn-review:hover { background: #9A3C0A; border-color: #9A3C0A; }
 /* Review dialog (3m) */
 .rd-review-overlay { position: fixed; inset: 0; background: var(--rd-scrim); z-index: 1400; display: flex; align-items: center; justify-content: center; padding: 20px; font-family: var(--rd-font); }
 .rd-review-box { background: var(--rd-card); border-radius: var(--radius-xl); width: 100%; max-width: 520px; max-height: 82vh; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 24px 64px rgba(31,41,51,0.28); }
@@ -7537,7 +7534,7 @@ body:has(#manualCamScreen.active) {
 .th-thread-send { width: 46px; height: 46px; border-radius: 50%; background: var(--rd-teal); border: none; display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; }
 .th-thread-send:hover { background: var(--rd-teal-hover); }
 .th-thread-send:disabled { background: var(--rd-input-border); cursor: not-allowed; }
-.pd-msg-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; margin-left: 8px; padding: 0 6px; border-radius: 10px; background: #F26D5B; color: #fff; font-size: calc(12px * var(--font-scale)); font-weight: 700; }
+.pd-btn-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; margin-left: 8px; padding: 0 6px; border-radius: 10px; background: #F26D5B; color: #fff; font-size: calc(12px * var(--font-scale)); font-weight: 700; }
 .patient-detail {
   font-family: var(--rd-font); padding: 28px 32px; max-width: 1000px;
   /* Remap legacy therapist tokens so nested collapsibles, message bubbles,

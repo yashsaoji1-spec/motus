@@ -346,11 +346,11 @@ const I18N = {
     'th.lastActive': 'Active {ago}',
     'th.avgPain': 'avg pain {v}',
     'th.noSessionsYet': 'No sessions yet',
-    'th.reviewHighPain': 'Review high pain',
-    'th.painReported': 'Pain reported: {level}',
+    'th.review': 'Review',
+    'th.highPainOf': 'High pain: {n} out of 10',
     'th.markReviewed': 'Mark reviewed',
-    'th.reviewTitle': 'High-pain sessions to review',
-    'th.reviewAllDone': 'All caught up — nothing to review.',
+    'th.reviewTitle': 'Sessions to review',
+    'th.reviewAllDone': 'Nothing to review. A session shows up here when a patient reports pain of 7 or more out of 10.',
     'th.markAllReviewed': 'Mark all reviewed',
     'th.assignSaving': 'Saving…',
     'th.protocolSaved': 'Exercise saved',
@@ -642,11 +642,11 @@ const I18N = {
     'th.lastActive': 'Activo {ago}',
     'th.avgPain': 'dolor prom. {v}',
     'th.noSessionsYet': 'Sin sesiones aún',
-    'th.reviewHighPain': 'Revisar dolor alto',
-    'th.painReported': 'Dolor reportado: {level}',
+    'th.review': 'Revisar',
+    'th.highPainOf': 'Dolor alto: {n} de 10',
     'th.markReviewed': 'Marcar revisado',
-    'th.reviewTitle': 'Sesiones con dolor alto por revisar',
-    'th.reviewAllDone': 'Todo al día — nada por revisar.',
+    'th.reviewTitle': 'Sesiones por revisar',
+    'th.reviewAllDone': 'Nada por revisar. Una sesión aparece aquí cuando un paciente reporta un dolor de 7 o más de 10.',
     'th.markAllReviewed': 'Marcar todo como revisado',
     'th.assignSaving': 'Guardando…',
     'th.protocolSaved': 'Protocolo guardado',
@@ -4856,11 +4856,9 @@ function sessionNeedsReview(s) {
 // Returns { needsReview, level: 'flag'|'stale'|'ok', text } for a patient.
 function computePatientStatus(sessions) {
   const now = Date.now();
-  const recent14 = sessions.filter(s => (now - new Date(s.date).getTime()) < 14 * 86400000);
-  const toReview = recent14.filter(sessionNeedsReview);
   const last = sessions.length ? sessions[sessions.length - 1] : null;
   const daysSince = last ? Math.floor((now - new Date(last.date).getTime()) / 86400000) : null;
-  if (toReview.length > 0) {
+  if (sessions.some(sessionNeedsReview)) {
     return { needsReview: true, level: 'flag',
       text: t('th.highPain') };
   }
@@ -4895,13 +4893,12 @@ async function openReviewDialog(patientEmail) {
   overlay.className = 'rd-review-overlay';
   overlay.onclick = (e) => { if (e.target === overlay) closeReviewDialog(); };
   const items = toReview.map(s => {
-    const bucket = painBucketLabel(sessionPainValue(s));
     const when = new Date(s.date).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
     const sid = escapeHtml(s.id);
     return `<div class="rd-review-item" data-sid="${sid}">
       <div class="rd-review-item-main">
         <div class="rd-review-item-when">${escapeHtml(when)}</div>
-        <div class="rd-review-item-pain">${t('th.painReported', { level: escapeHtml(bucket) })}</div>
+        <div class="rd-review-item-pain">${t('th.highPainOf', { n: Number(sessionPainValue(s).toFixed(1)) })}</div>
       </div>
       <div class="rd-review-item-actions">
         <button class="rd-review-done" onclick="reviewMarkDone(this, '${sid}')">${t('th.markReviewed')}</button>
@@ -4914,9 +4911,9 @@ async function openReviewDialog(patientEmail) {
       <button class="rd-review-close" onclick="closeReviewDialog()" aria-label="Close">×</button>
     </div>
     <div class="rd-review-list">${items || `<div class="rd-review-empty">${t('th.reviewAllDone')}</div>`}</div>
-    <div class="rd-review-footer">
+    ${items ? `<div class="rd-review-footer">
       <button class="rd-review-alldone" onclick="reviewMarkAll()">${t('th.markAllReviewed')}</button>
-    </div>
+    </div>` : ''}
   </div>`;
   document.body.appendChild(overlay);
 }
@@ -4936,6 +4933,7 @@ async function reviewMarkDone(btn, sid) {
   const list = document.querySelector('#reviewDialogOverlay .rd-review-list');
   if (list && !list.querySelector('.rd-review-item')) {
     list.innerHTML = `<div class="rd-review-empty">${t('th.reviewAllDone')}</div>`;
+    document.querySelector('#reviewDialogOverlay .rd-review-footer')?.remove();
   }
 }
 
@@ -5260,11 +5258,9 @@ async function showRealPatient(patient) {
   // chart on screen while the app believes the other patient is open.
   if (_viewingPatientEmail !== patient.email) return;
   const panel = document.getElementById('mainPanel');
-  const _status = computePatientStatus(sessions); // D-2
   window._reviewPatient = patient;
-  const reviewBtnHtml = _status.needsReview
-    ? `<button class="tp-btn tp-btn-review" onclick="openReviewDialog('${escJsAttr(patient.email)}')">${t('th.reviewHighPain')}</button>`
-    : '';
+  const toReview = sessions.filter(sessionNeedsReview).length;
+  const reviewBtnHtml = `<button class="tp-btn" onclick="openReviewDialog('${escJsAttr(patient.email)}')"${toReview ? ` aria-label="${t('th.review')}, ${toReview}"` : ''}>${t('th.review')}${toReview ? `<span class="pd-btn-badge">${toReview}</span>` : ''}</button>`;
 
   // Vitals
   const sevenDaysAgo = new Date(Date.now() - 7 * 86400000);
@@ -5360,7 +5356,7 @@ async function showRealPatient(patient) {
         </div>
         <div class="pd-header-actions">
           ${reviewBtnHtml}
-          <button class="tp-btn" id="pdMsgBtn" onclick="toggleMessagePanel('${safeEmail}','${escJsAttr(patient.name || '')}')">Message<span class="pd-msg-badge" id="pdMsgBadge" hidden></span></button>
+          <button class="tp-btn" id="pdMsgBtn" onclick="toggleMessagePanel('${safeEmail}','${escJsAttr(patient.name || '')}')">Message<span class="pd-btn-badge" id="pdMsgBadge" hidden></span></button>
         </div>
       </header>
 
