@@ -22,10 +22,6 @@ export const SCREENS: { id: string; persona: string }[] = [
   { id: 'messagingScreen',     persona: 'patient1@demo.test' },
   { id: 'therapistScreen',     persona: 'therapist@demo.test' },
   { id: 'adminScreen',         persona: 'admin@demo.test' },
-  { id: 'clinicScreen',        persona: 'therapist@demo.test' },
-  { id: 'createClinicScreen',  persona: 'therapist@demo.test' },
-  { id: 'joinClinicScreen',    persona: 'therapist@demo.test' },
-  { id: 'clinicLibraryScreen', persona: 'therapist@demo.test' },
 ];
 
 export async function loginAs(page: Page, email: string) {
