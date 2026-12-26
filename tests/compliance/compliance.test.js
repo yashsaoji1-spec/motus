@@ -1,16 +1,37 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import {
   calcCompliance,
   resolveProtocolStart,
   getCalendarWeekStart,
   getExpectedSessions,
   getIntervalDays,
+  localDayKey,
+  dayKeyToDate,
 } from '../../code/compliance.js';
 
 // Fixed reference "now": Wednesday 2026-07-08 12:00 local. Its calendar week
 // starts Monday 2026-07-06. All tests inject this via opts.now for determinism.
 const NOW = new Date('2026-07-08T12:00:00');
 const MON = new Date('2026-07-06T00:00:00');
+
+describe('session days follow the viewer\'s clock', () => {
+  const original = process.env.TZ;
+  afterEach(() => {
+    if (original === undefined) delete process.env.TZ; else process.env.TZ = original;
+  });
+  const label = (key) => dayKeyToDate(key).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+
+  it.each([
+    ['America/New_York', '2026-12-09T02:30:00Z', '2026-12-08', 'Dec 8'], // 9:30 PM
+    ['America/New_York', '2026-12-09T12:00:00Z', '2026-12-09', 'Dec 9'], // 7 AM
+    ['Asia/Tokyo', '2026-12-08T22:00:00Z', '2026-12-09', 'Dec 9'], // 7 AM
+    ['UTC', '2026-12-09T00:00:00Z', '2026-12-09', 'Dec 9'],
+  ])('%s %s', (tz, iso, key, text) => {
+    process.env.TZ = tz;
+    expect(localDayKey(iso)).toBe(key);
+    expect(label(key)).toBe(text);
+  });
+});
 
 describe('week boundaries', () => {
   it('getCalendarWeekStart returns the Monday of the current week', () => {

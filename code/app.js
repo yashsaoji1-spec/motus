@@ -8,7 +8,7 @@ import firebase from 'firebase/compat/app';
 import 'firebase/compat/auth';
 import 'firebase/compat/firestore';
 import 'firebase/compat/app-check';
-import { calcCompliance } from './compliance.js';
+import { calcCompliance, localDayKey, dayKeyToDate } from './compliance.js';
 
 // ── Chart.js: loaded on demand (progress screen only) ──
 let _chartPromise;
@@ -5831,7 +5831,7 @@ async function showRealPatient(patient) {
   // Count distinct workout DAYS, not raw docs: the app writes one session doc per
   // exercise, so 3 exercises/day for 6 days would otherwise read as "18 sessions"
   // instead of the meaningful "6 days worked out this week".
-  const sessions7d = new Set(recent7.map(s => new Date(s.date).toISOString().slice(0, 10))).size;
+  const sessions7d = new Set(recent7.map(s => localDayKey(s.date))).size;
   const _avgPain7dNumT = avgPainOf(recent7);
   const avgPain7d = _avgPain7dNumT === null ? '-' : _avgPain7dNumT.toFixed(1);
   const adhResultT = calcCompliance(sessions, protocols, 0, { nameFn: exName });
@@ -6249,9 +6249,9 @@ function buildSessionHistory(sessions, patientName) {
       html += `<button type="button" class="sh-more-btn" onclick="expandSessionHistory(this)">Show ${hiddenCount} earlier day${hiddenCount === 1 ? '' : 's'}</button><div class="sh-hidden-days" hidden>`;
     }
     const daySessions = byDay[day];
-    const dayDate = new Date(day);
+    const dayDate = dayKeyToDate(day);
     const dayLabel = dayDate.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = localDayKey(new Date());
     const isToday = day === todayStr;
     const exercisesMap = {};
     daySessions.forEach(s => {
@@ -8161,7 +8161,7 @@ function closeVideoModal() {
 
 function downloadSessionVideo(url, date, patientName) {
   const safeName = (patientName || 'patient').replace(/\s+/g, '-').replace(/[^a-zA-Z0-9-]/g, '');
-  const dateStr  = date ? new Date(date).toISOString().slice(0, 10) : 'unknown';
+  const dateStr  = date ? localDayKey(date) : 'unknown';
   const ext      = url.includes('.mp4') ? 'mp4' : 'webm';
   const filename = `motus-session-${safeName}-${dateStr}.${ext}`;
   fetch(url)
@@ -8282,8 +8282,7 @@ function groupSessionsByDay(sessions) {
   
   const grouped = {};
   expanded.forEach(s => {
-    const d = new Date(s.date);
-    const dayKey = d.toISOString().split('T')[0];
+    const dayKey = localDayKey(s.date);
     if (!grouped[dayKey]) grouped[dayKey] = [];
     grouped[dayKey].push(s);
   });
@@ -8307,9 +8306,9 @@ function buildProgressByDay(sessions) {
       html += `<button type="button" class="sh-more-btn" onclick="expandSessionHistory(this)">Show ${hiddenCount} earlier day${hiddenCount === 1 ? '' : 's'}</button><div class="sh-hidden-days" hidden>`;
     }
     const daySessions = byDay[day];
-    const dayDate = new Date(day);
+    const dayDate = dayKeyToDate(day);
     const dayLabel = dayDate.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = localDayKey(new Date());
     const isToday = day === todayStr;
     
     const exercisesMap = {};

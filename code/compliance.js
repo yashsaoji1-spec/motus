@@ -34,6 +34,21 @@ export function getExpectedSessions(freqOrItem, days) {
   return Math.round(days / getIntervalDays(freqOrItem));
 }
 
+// The calendar day a moment falls on where the viewer is, as YYYY-MM-DD.
+// toISOString() gives the UTC day instead, which puts an evening session in the
+// US on the next day.
+export function localDayKey(date) {
+  const d = new Date(date);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+// The reverse, for labels. new Date('2026-12-09') means midnight UTC, which is
+// still Dec 8 in the US; with a time attached it is read as local.
+export function dayKeyToDate(dayKey) {
+  return new Date(`${dayKey}T00:00:00`);
+}
+
 // `now` is injectable purely for deterministic tests; app code omits it.
 export function getCalendarWeekStart(weeksAgo, now) {
   const d = now ? new Date(now) : new Date();
