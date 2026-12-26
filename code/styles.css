@@ -725,37 +725,6 @@ body {
   margin: 12px -20px -16px;
 }
 
-/* Streak badge */
-.patient-scope .pt-streak-badge {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
-  background: var(--gold-dim);
-  border: 1px solid rgba(245, 158, 11, 0.35);
-  border-radius: 50px;
-  color: #FDE68A;
-}
-.patient-scope .pt-streak-count {
-  font-family: var(--font-mono);
-  font-size: 0.85rem;
-  font-weight: 700;
-  color: #fff;
-}
-.patient-scope .pt-streak-label {
-  font-family: var(--pt-font);
-  font-size: 0.7rem;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  color: rgba(253, 230, 138, 0.9);
-}
-.patient-scope .pt-streak-best {
-  font-family: var(--font-mono);
-  font-size: 0.7rem;
-  color: rgba(253, 230, 138, 0.7);
-}
-.patient-scope .pt-streak-best::before { content: "· best "; }
-
 /* Hero CTA */
 .patient-scope .pt-home-cta-zone {
   flex-shrink: 0;
@@ -2275,10 +2244,6 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 }
 .prog-set-info { display: flex; align-items: center; gap: var(--space-2); min-width: 100px; }
 .prog-set-label { font-size: 0.85rem; font-weight: 600; color: var(--text); }
-.prog-set-exit-badge {
-  font-size: 0.65rem; font-weight: 600; color: #fff; background: var(--danger);
-  padding: 2px 6px; border-radius: 4px;
-}
 .prog-set-data {
   display: flex;
   align-items: center;
@@ -2441,21 +2406,6 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .summary-actions { display: flex; gap: 12px; width: 100%; max-width: 360px; }
 .summary-home-btn, .summary-progress-btn { flex: 1; padding: 16px; font-size: 1rem; }
 .summary-progress-btn { background: var(--accent-dim); color: var(--accent); border: 1.5px solid var(--accent); }
-.streak-badge {
-  margin-left: auto;
-  padding: 4px 10px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 99px;
-  display: flex; align-items: center; gap: 4px;
-  white-space: nowrap;
-}
-.streak-flame { display: flex; align-items: center; }
-.streak-flame svg { width: 12px; height: 12px; }
-.streak-count { font-size: 0.78rem; font-weight: 800; color: var(--text); font-family: 'DM Mono', monospace; line-height: 1; }
-.streak-text  { font-size: 0.65rem; color: var(--muted); font-weight: 500; }
-.streak-best  { display: none; }
-
 /* ── XP / Level Bar ──────────────────────────────────────────────────────── */
 .xp-bar-container {
   width: 100%; max-width: 680px;
@@ -4481,59 +4431,6 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
   margin-bottom: var(--space-2);
 }
 .manual-session-demo-btn:hover { opacity: 0.8; }
-
-/* Demo video overlay (patient auto-play) */
-.demo-video-overlay {
-  position: fixed; inset: 0; background: rgba(0,0,0,0.72);
-  display: flex; align-items: center; justify-content: center;
-  z-index: 1100; padding: var(--space-5);
-}
-.demo-video-card {
-  background: var(--surface); border-radius: var(--radius-xl);
-  width: 100%; max-width: 480px; max-height: 92vh;
-  display: flex; flex-direction: column; gap: var(--space-4);
-  padding: var(--space-6); overflow-y: auto;
-  box-shadow: 0 24px 64px rgba(0,0,0,0.28);
-  position: relative;
-}
-.demo-video-close {
-  position: absolute; top: 10px; right: 16px;
-  width: 32px; height: 32px; border-radius: 50%;
-  background: var(--surface-alt); border: none;
-  font-size: 22px; font-weight: 700; color: #111; cursor: pointer;
-  display: flex; align-items: center; justify-content: center;
-}
-.demo-video-close:hover { background: var(--border); }
-.demo-video-title {
-  font-size: var(--text-xl); font-weight: var(--font-bold);
-  color: var(--text); margin: 0;
-}
-.demo-video-sub {
-  font-size: var(--text-sm); color: var(--muted); margin: 0;
-}
-.demo-video-player {
-  width: 100%; border-radius: var(--radius-md); background: #111;
-  max-height: 50vh;
-}
-.demo-video-actions {
-  display: flex; gap: var(--space-3);
-}
-.demo-video-skip {
-  flex: 1; padding: 12px; border-radius: var(--radius-sm);
-  background: none; color: var(--muted); border: 1.5px solid var(--border);
-  font-family: inherit; font-size: var(--text-sm); font-weight: var(--font-medium);
-  cursor: pointer; min-height: 44px; transition: opacity var(--ease-default);
-}
-.demo-video-skip:disabled { opacity: 0.4; cursor: not-allowed; }
-.demo-video-skip:hover:not(:disabled) { opacity: 0.8; }
-.demo-video-start {
-  flex: 2; padding: 12px; border-radius: var(--radius-sm);
-  background: var(--gradient-cta); color: #fff; border: none;
-  font-family: inherit; font-size: var(--text-sm); font-weight: var(--font-semibold);
-  cursor: pointer; min-height: 44px; transition: opacity var(--ease-default);
-}
-.demo-video-start:hover { opacity: 0.88; }
-
 
 /* ── Camera screen ─────────────────────────────────────────────────────────── */
 /* ── Manual camera screen ─────────────────────────────────────────────────── */
@@ -6879,21 +6776,6 @@ body:has(#manualCamScreen.active) {
   gap: 6px;
   align-items: center;
 }
-.therapist-scope .pd-demographics {
-  display: flex;
-  gap: 6px;
-  margin-top: 4px;
-  flex-wrap: wrap;
-}
-.therapist-scope .pd-demo-tag {
-  font-family: var(--th-font);
-  font-size: 0.75rem;
-  background: var(--th-surface);
-  color: var(--th-muted-text);
-  padding: 2px 8px;
-  border-radius: 4px;
-  border: 1px solid var(--th-border);
-}
 .therapist-scope .pd-dot { color: var(--th-border-strong); }
 .therapist-scope .pd-header-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 /* Disconnect lives at the very bottom of the patient panel, right-aligned and
@@ -7475,9 +7357,6 @@ body:has(#manualCamScreen.active) {
   color: var(--rd-ink); cursor: pointer; text-align: center;
 }
 .rd-role-card.active { border-color: var(--rd-teal); background: var(--rd-teal-tint); color: var(--rd-teal); }
-.rd-progress { display: flex; gap: 6px; margin-bottom: 22px; }
-.rd-progress-seg { flex: 1; height: 5px; border-radius: 3px; background: var(--rd-divider); }
-.rd-progress-seg.active { background: var(--rd-teal); }
 .rd-consent-card {
   background: var(--rd-card); border: 1px solid var(--rd-card-border); border-radius: var(--radius-xl);
   padding: 20px; margin-bottom: 18px;
@@ -7532,15 +7411,6 @@ body:has(#manualCamScreen.active) {
 .rd-home-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 18px; }
 .rd-home-date { font-size: calc(14px * var(--font-scale)); color: var(--rd-text2); margin-bottom: 2px; }
 .rd-home-greeting { font-size: calc(26px * var(--font-scale)); font-weight: 700; color: var(--rd-ink); line-height: 1.15; }
-.rd-streak-pill {
-  display: inline-flex; flex-direction: row; align-items: center; gap: 5px;
-  padding: 7px 13px; flex-shrink: 0; white-space: nowrap;
-  background: var(--rd-warn-fill); border: 1px solid var(--rd-warn-border); border-radius: var(--radius-full); color: var(--rd-warn-text);
-}
-.rd-streak-flame { display: inline-flex; align-items: center; }
-.rd-streak-flame svg { display: block; }
-.rd-streak-num { font-size: calc(15px * var(--font-scale)); font-weight: 700; line-height: 1; }
-.rd-streak-lbl { font-size: calc(13px * var(--font-scale)); font-weight: 700; }
 .rd-card { background: var(--rd-card); border: 1px solid var(--rd-card-border); border-radius: var(--radius-xl); box-shadow: var(--rd-shadow); }
 .rd-plan-card { padding: 20px; margin-bottom: 14px; }
 .rd-plan-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
@@ -8101,9 +7971,7 @@ body:has(#manualCamScreen.active) {
 .rd-review-item-when { font-size: calc(15px * var(--font-scale)); font-weight: 700; color: var(--rd-ink); }
 .rd-review-item-pain { font-size: calc(13px * var(--font-scale)); color: var(--rd-danger); font-weight: 700; margin-top: 2px; }
 .rd-review-item-actions { display: flex; gap: 8px; flex-shrink: 0; }
-.rd-review-flag, .rd-review-done { font-family: var(--rd-font); font-weight: 700; font-size: calc(13px * var(--font-scale)); padding: 8px 12px; border-radius: 10px; cursor: pointer; min-height: auto; border: 1px solid var(--rd-card-border); }
-.rd-review-flag { background: #fff; color: var(--rd-text2); }
-.rd-review-flag.active { background: var(--rd-warn-fill); color: var(--rd-warn-text); border-color: var(--rd-warn-border); }
+.rd-review-done { font-family: var(--rd-font); font-weight: 700; font-size: calc(13px * var(--font-scale)); padding: 8px 12px; border-radius: 10px; cursor: pointer; min-height: auto; border: 1px solid var(--rd-card-border); }
 .rd-review-done { background: var(--rd-teal); color: #fff; border-color: var(--rd-teal); }
 .rd-review-done:hover { background: var(--rd-teal-hover); }
 .rd-review-empty { padding: 28px 12px; text-align: center; color: var(--rd-text2); font-size: calc(15px * var(--font-scale)); }
@@ -8137,17 +8005,6 @@ body:has(#manualCamScreen.active) {
 .rest-timer-fill { background: var(--rd-session-accent) !important; }
 .rest-skip-btn { background: rgba(255,255,255,0.12) !important; color: #fff !important; }
 .rest-skip-btn:hover { background: rgba(255,255,255,0.2) !important; }
-/* Demo video overlay (3j) */
-.demo-video-overlay { background: rgba(13,22,20,0.92); font-family: var(--rd-font); }
-.demo-video-card { background: var(--rd-session-dark); border-radius: var(--radius-xl); font-family: var(--rd-font); }
-.demo-video-title { color: #fff; font-family: var(--rd-font); font-weight: 700; }
-.demo-video-sub { color: rgba(255,255,255,0.65); }
-.demo-video-close { color: #fff; }
-.demo-video-start { background: var(--rd-session-accent); color: #062B27; font-family: var(--rd-font); font-weight: 700; border-radius: var(--radius-full); }
-.demo-video-start:hover { background: #5AE0CF; }
-.demo-video-skip { background: rgba(255,255,255,0.12); color: #fff; font-family: var(--rd-font); font-weight: 700; border-radius: var(--radius-full); border: none; }
-.demo-video-skip:not(:disabled):hover { background: rgba(255,255,255,0.2); }
-
 /* Onboarding tutorial — remap legacy blue accent to redesign teal + Atkinson */
 .tut-overlay { --accent: var(--rd-teal); --accent-hover: var(--rd-teal-hover); --accent-dim: var(--rd-teal-tint); font-family: var(--rd-font); }
 .tut-overlay .tut-card, .tut-overlay .tut-tooltip { font-family: var(--rd-font); }
@@ -8217,8 +8074,6 @@ body:has(#manualCamScreen.active) {
 .patient-detail .pd-name { font-size: calc(24px * var(--font-scale)); font-weight: 700; color: var(--rd-ink); margin: 0 0 3px; }
 .patient-detail .pd-sub { display: flex; align-items: center; gap: 8px; font-size: calc(14px * var(--font-scale)); color: var(--rd-text2); }
 .patient-detail .pd-dot { color: var(--rd-muted); }
-.patient-detail .pd-demographics { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.patient-detail .pd-demo-tag { background: var(--rd-paper); border: 1px solid var(--rd-card-border); color: var(--rd-text2); font-size: calc(12px * var(--font-scale)); font-weight: 700; padding: 3px 10px; border-radius: var(--radius-full); }
 .patient-detail .pd-header-actions { display: flex; gap: 8px; flex-shrink: 0; }
 .patient-detail .tp-btn { background: #fff; border: 1px solid var(--rd-card-border); color: var(--rd-ink); font-family: var(--rd-font); font-weight: 700; font-size: calc(14px * var(--font-scale)); padding: 9px 16px; border-radius: 10px; cursor: pointer; min-height: auto; }
 .patient-detail .tp-btn:hover { background: var(--rd-paper); }
@@ -8562,17 +8417,3 @@ body:has(#manualCamScreen.active) {
    is working. */
 #connectCheckBtn[hidden] { display: none; }
 
-/* Sits in the gap between pain and comments in a set row. Amber, not red: a
-   skipped rest is worth a therapist's attention, not an alarm. */
-.prog-set-rest-badge {
-  display: inline-block;
-  padding: 2px 8px;
-  border-radius: var(--radius-full);
-  background: #FEF3C7;
-  color: #92400E;
-  font-size: 0.7rem;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  white-space: nowrap;
-  cursor: help;
-}

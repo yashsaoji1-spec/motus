@@ -80,7 +80,7 @@ service cloud.firestore {
         isAdmin()
       );
       // Self-update: role is immutable for non-admins — blocks self-promotion to therapist/admin
-      // (legitimate self-writes — name, language, demographics, consent, clinicId — never touch role).
+      // (legitimate self-writes — name, language, consent, clinicId — never touch role).
       // therapistEmail is ALSO immutable to the user themselves: knowing an invite
       // code must not let a patient attach themselves to a caseload. Only the
       // therapist may set it, and only by approving a pending request (rule below).
@@ -245,7 +245,7 @@ service cloud.firestore {
       // Only videoUrl and videoExpireAt may be updated (async video upload after session is saved).
       // Prevents retroactive modification of reps, pain, date, or other clinical fields.
       // Patients may only update video keys (async upload after save).
-      // Therapists connected to the patient may additionally set review/flag
+      // Therapists connected to the patient may additionally set review
       // fields (D-2) — but never clinical data (reps, pain, date).
       allow update: if isAuth() && (
         isAdmin() ||
@@ -253,7 +253,7 @@ service cloud.firestore {
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['videoUrl', 'videoExpireAt'])) ||
         (isTherapist() && connectedToPatient(resource.data.patientEmail) &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(
-            ['videoUrl', 'videoExpireAt', 'reviewed', 'reviewedBy', 'reviewedAt', 'flagged', 'flaggedAt']))
+            ['videoUrl', 'videoExpireAt', 'reviewed', 'reviewedBy', 'reviewedAt']))
       );
       allow delete: if isAuth() && isAdmin();
     }
