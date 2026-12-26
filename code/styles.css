@@ -4191,22 +4191,6 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
   align-items: center;
   gap: var(--space-2);
 }
-/* exercise-name field: column layout, must NOT grow (unlike .apm-field which
-   flex-grows to share width inside the dosage row). */
-.apm-namewrap { display: flex; flex-direction: column; gap: 6px; flex: 0 0 auto; }
-.apm-field-hint { font-size: 0.72rem; color: var(--th-muted-text, #64748b); margin-top: 2px; }
-/* Google-style typeahead dropdown anchored under the Exercise Name input. */
-.apm-name-inputwrap { position: relative; }
-.apm-name-suggest {
-  position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 60;
-  background: #fff; border: 1px solid var(--th-border, #e2e8f0); border-radius: 10px;
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12); max-height: 232px; overflow-y: auto; padding: 4px;
-}
-.apm-name-suggest-item {
-  padding: 9px 12px; border-radius: 7px; cursor: pointer; font-size: 0.9rem;
-  color: var(--th-text, #1e293b); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.apm-name-suggest-item:hover { background: var(--accent-dim, rgba(15, 118, 110, 0.08)); }
 /* Labeled "+ New Exercise" button so it's obvious what it does (was a bare "+"). */
 .apm-new-ex-btn {
   flex-shrink: 0;
@@ -7667,6 +7651,124 @@ body:has(#manualCamScreen.active) {
 .apm-overlay .apm-lib-item--active { background: var(--rd-teal-tint); }
 .apm-overlay .pl-save-btn { background: var(--rd-teal); border-radius: 10px; font-family: var(--rd-font); font-weight: 700; }
 .apm-overlay .apm-new-ex-btn { background: var(--rd-teal); }
+
+/* ── Add / Edit Exercise: the short form ─────────────────────────────────────
+   One narrow window with two views. "pick" shows the exercise library, "form"
+   shows the prescription. The Exercise Library modal keeps the .apm-* layout. */
+.apm-overlay .sf-panel { max-width: 640px; border-radius: 20px; color: var(--rd-ink); }
+.sf-panel[data-view="form"] .sf-pick,
+.sf-panel[data-view="pick"] .sf-form,
+.sf-panel[data-view="pick"] .apm-submit-btn,
+.sf-panel[data-view="pick"] .sf-change { display: none; }
+
+.sf-hdr {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;
+  padding: 24px 32px 20px; border-bottom: 1px solid var(--rd-divider); flex-shrink: 0;
+}
+.sf-hdr-text { min-width: 0; }
+.sf-title { margin: 0; font-size: 1.6rem; line-height: 1.2; font-weight: 700; color: var(--rd-ink); overflow-wrap: anywhere; }
+.sf-sub { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 14px; margin-top: 4px; font-size: 0.95rem; color: var(--rd-text2); }
+.sf-change { min-height: 0; padding: 4px 0; border: none; background: none; font: inherit; font-weight: 700; color: var(--rd-teal); cursor: pointer; }
+.sf-change:hover { text-decoration: underline; }
+.sf-close {
+  flex: none; width: 40px; height: 40px; display: grid; place-items: center;
+  border: none; border-radius: 10px; background: var(--rd-paper); color: var(--rd-ink); cursor: pointer;
+}
+.sf-close:hover { background: var(--rd-desk); }
+
+.sf-form { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 24px 32px; display: flex; flex-direction: column; gap: 26px; }
+.sf-form > * { flex-shrink: 0; }
+.sf-group h3 { margin: 0 0 14px; font-size: 1.1rem; font-weight: 700; color: var(--rd-ink); }
+.sf-row { display: flex; gap: 16px; }
+.sf-field { flex: 1 1 0; min-width: 0; margin: 0; padding: 0; border: none; }
+.sf-field--7 { flex-grow: 7; }
+.sf-field--6 { flex-grow: 6; }
+.sf-label { display: block; padding: 0; margin-bottom: 7px; font-size: 0.94rem; font-weight: 700; color: var(--rd-ink); }
+
+.sf-stepper, .sf-segments {
+  display: flex; height: 48px; overflow: hidden;
+  border: 1px solid var(--rd-input-border); border-radius: 12px; background: var(--rd-card);
+}
+.sf-stepper:focus-within { border-color: var(--rd-teal); box-shadow: 0 0 0 3px var(--rd-teal-tint); }
+.sf-stepper button { flex: none; width: 44px; display: grid; place-items: center; border: none; background: none; color: var(--rd-teal); cursor: pointer; }
+.sf-stepper button:hover { background: var(--rd-teal-tint); }
+.sf-value { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 4px; }
+.sf-value input {
+  width: 3ch; min-width: 0; padding: 0; border: none; outline: none; background: none; text-align: center;
+  font-family: var(--rd-font); font-size: 1.3rem; font-weight: 700; color: var(--rd-ink);
+  appearance: textfield; -moz-appearance: textfield;
+}
+.sf-value input:only-child { width: 100%; }
+.sf-value input::-webkit-inner-spin-button, .sf-value input::-webkit-outer-spin-button { appearance: none; margin: 0; }
+.sf-unit { font-size: 0.88rem; color: var(--rd-text2); }
+
+.sf-segments label { position: relative; flex: 1; border-left: 1px solid var(--rd-divider); cursor: pointer; }
+.sf-segments label:first-child { border-left: none; }
+.sf-segments input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.sf-segments span { display: grid; place-items: center; height: 100%; font-size: 1rem; color: var(--rd-ink); }
+.sf-segments label:hover span { background: var(--rd-teal-tint); }
+.sf-segments input:checked + span { background: var(--rd-teal); color: #fff; font-weight: 700; }
+.sf-segments input:focus-visible + span { box-shadow: inset 0 0 0 3px var(--rd-ink); }
+
+.apm-overlay .sf-panel .apm-textarea { border: 1px solid var(--rd-input-border); border-radius: 12px; font-size: 1rem; line-height: 1.45; }
+
+/* Demo video: one line until there is a clip, then the player opens up. */
+.sf-demo { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; }
+.sf-demo-icon { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 10px; background: var(--rd-paper); color: var(--rd-text2); }
+.sf-demo-label .sf-label { margin: 0; }
+.sf-demo-none { font-size: 0.88rem; color: var(--rd-text2); }
+.sf-demo .apm-demo-btn { flex: none; min-width: 0; padding: 9px 16px; border-radius: 10px; background: var(--rd-card); border: 1px solid var(--rd-input-border); color: var(--rd-ink); font-weight: 700; }
+.sf-demo .apm-demo-btn--danger { color: var(--rd-danger); }
+.sf-demo #apmDemoUseBtn { background: var(--rd-teal); border-color: var(--rd-teal); color: #fff; }
+.sf-demo[data-state="initial"] .apm-demo-screen { display: none; }
+.sf-demo:not([data-state="initial"]) { grid-template-columns: 1fr; justify-items: center; }
+.sf-demo:not([data-state="initial"]) .sf-demo-icon,
+.sf-demo:not([data-state="initial"]) .sf-demo-none { display: none; }
+.sf-demo:not([data-state="initial"]) .sf-demo-label { justify-self: start; }
+/* Wide enough to frame yourself in while recording. Smaller once it's done. */
+.sf-demo .apm-demo-screen { width: min(100%, 300px); aspect-ratio: 9/16; }
+.sf-demo[data-state="confirmed"] .apm-demo-screen { width: min(100%, 190px); }
+.sf-demo .apm-demo-confirmed-badge { position: absolute; top: 8px; left: 8px; right: 8px; padding: 4px 8px; border-radius: 8px; background: rgba(13, 22, 20, 0.72); color: #fff; font-size: 0.8rem; text-align: center; pointer-events: none; }
+.sf-demo .apm-demo-dellib { margin: 0; text-align: center; }
+
+/* Picker view */
+.sf-pick { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.sf-search { padding: 18px 32px 14px; flex-shrink: 0; }
+.apm-overlay .sf-search .apm-lib-search { height: 48px; padding: 0 16px; border: 1px solid var(--rd-input-border); border-radius: 12px; font-size: 1rem; background: var(--rd-card); }
+.apm-overlay .sf-search .apm-lib-search:focus, .apm-overlay .sf-panel .apm-textarea:focus { border-color: var(--rd-teal); box-shadow: 0 0 0 3px var(--rd-teal-tint); }
+.sf-pick .apm-lib-list { height: 52vh; padding: 0 20px 16px; }
+.sf-pick .apm-lib-cat-label { padding: 12px; font-size: 1rem; text-transform: none; letter-spacing: 0; color: var(--rd-ink); }
+.sf-pick .apm-lib-item {
+  display: block; width: calc(100% - 16px); margin: 1px 8px; padding: 10px 14px; text-align: left;
+  font-family: inherit; background: none; border: none; border-radius: 10px;
+}
+.sf-pick .apm-lib-item:hover { background: var(--rd-teal-tint); }
+.sf-pick .apm-lib-item--active { background: var(--rd-teal-tint); }
+.sf-pick .apm-lib-item-name { display: block; font-size: 1rem; font-weight: 700; }
+.sf-pick .apm-lib-item-desc { display: block; font-size: 0.88rem; color: var(--rd-text2); }
+.sf-create { display: block; width: calc(100% - 16px); margin: 6px 8px; padding: 14px; border: 1px dashed var(--rd-input-border); border-radius: 10px; background: none; font: inherit; font-weight: 700; color: var(--rd-teal); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.sf-create:hover { background: var(--rd-teal-tint); }
+.sf-panel button:focus-visible, .sf-panel summary:focus-visible { outline: 3px solid var(--rd-teal); outline-offset: -3px; }
+
+.sf-panel .apm-footer { padding: 18px 32px; background: var(--rd-canvas); border-top-color: var(--rd-divider); }
+.sf-panel .apm-cancel-btn, .sf-panel .apm-submit-btn { min-height: 46px; padding: 0 22px; border-radius: 12px; font-family: inherit; font-size: 1rem; font-weight: 700; white-space: nowrap; }
+.sf-panel .apm-cancel-btn { background: var(--rd-card); border: 1px solid var(--rd-input-border); color: var(--rd-ink); }
+.sf-panel .apm-submit-btn { box-shadow: none; }
+
+@media (max-width: 600px) {
+  .sf-hdr { padding: 18px 18px 14px; }
+  .sf-form { padding: 18px; gap: 22px; }
+  .sf-search { padding: 14px 18px 10px; }
+  .sf-pick .apm-lib-list { padding: 0 6px 12px; }
+  .sf-row { flex-wrap: wrap; }
+  .sf-row .sf-field { flex: 1 1 40%; }
+  .sf-row .sf-field:nth-child(3), .sf-row .sf-field--7, .sf-row .sf-field--6 { flex-basis: 100%; }
+  .sf-panel .apm-footer { padding: 14px 18px; }
+  .sf-panel .apm-footer button { flex: 1 1 auto; padding: 0 14px; }
+  .sf-demo[data-state="initial"] { grid-template-columns: auto 1fr; }
+  .sf-demo[data-state="initial"] #apmDemoBtnsInitial { grid-column: 1 / -1; }
+  .sf-demo #apmDemoBtnsInitial .apm-demo-btn { flex: 1; }
+}
 
 /* ─────────────────────────────────────────────────────────────────────────────
    UI edge-case hardening (2026-07-18)
