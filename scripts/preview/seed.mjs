@@ -68,10 +68,10 @@ const messages = [
   ['marcus@demo.test', THERAPIST, 'Knee hurt more than usual yesterday.', 0, false],
   [THERAPIST, 'elena@demo.test', 'Nice steady week, Elena.', 2, false],
 ];
-for (const [from, to, text, ago, read] of messages) {
+for (const [i, [from, to, text, ago, read]] of messages.entries()) {
   const participants = [from, to];
   await db.collection('messages').add({
-    from, to, participants, threadId: [from, to].sort().join(':'), text, read, timestamp: daysAgo(ago, 8),
+    from, to, participants, threadId: [from, to].sort().join(':'), text, read, timestamp: daysAgo(ago, ago ? 8 + i : 0),
   });
 }
 

@@ -62,6 +62,7 @@ angle_tracking/
 # Build/debug artifacts
 .firebase/
 firestore-debug.log
+firebase-debug.log
 report.html
 report.json
 test-results/
