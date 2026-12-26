@@ -79,23 +79,8 @@ async function run() {
 
   // therapistLibrary (custom exercise) so My Exercises is non-empty
   await db.doc('therapistLibrary/therapist@demo.test').set({
-    customExercises: [], hiddenIds: [], editedBuiltIns: {},
+    customExercises: [], hiddenIds: [], editedBuiltIns: [],
   });
-
-  // clinic doc — fields mirrored exactly from createClinic() in code/app.js (line 1377)
-  // also seeds the companion clinicLibrary doc (line 1387) and updates therapist's clinicId
-  const clinicRef = db.collection('clinics').doc('clinic-demo');
-  await clinicRef.set({
-    name: 'Demo Clinic',
-    ownerEmail: 'therapist@demo.test',
-    therapists: ['therapist@demo.test'],
-    joinCode: '123456',
-    joinCodeEnabled: true,
-    createdAt: new Date().toISOString(),
-    baaStatus: 'pending',
-  });
-  await db.doc('users/therapist@demo.test').update({ clinicId: clinicRef.id });
-  await db.doc(`clinicLibrary/${clinicRef.id}`).set({ sharedExercises: [] });
 
   console.log('Seed complete.');
   process.exit(0);

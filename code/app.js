@@ -8,7 +8,7 @@ import firebase from 'firebase/compat/app';
 import 'firebase/compat/auth';
 import 'firebase/compat/firestore';
 import 'firebase/compat/app-check';
-import { calcCompliance } from './compliance.js';
+import { calcCompliance, localDayKey, dayKeyToDate } from './compliance.js';
 
 // ── Chart.js: loaded on demand (progress screen only) ──
 let _chartPromise;
@@ -363,9 +363,6 @@ const I18N = {
     'th.bulkAssignSuccess': 'Exercise assigned to {count} patient(s).',
     'th.bulkAssignError': 'Assignment failed — check your connection and try again.',
     'confirm.actionFailed': 'Action failed — check your connection and try again.',
-    // Clinic screen
-    'clinic.loading': 'Loading clinic…',
-    'clinic.loadError': 'Could not load clinic — check your connection.',
     // Bottom nav
     'nav.home': 'Home',
     'nav.progress': 'Progress',
@@ -665,8 +662,6 @@ const I18N = {
     'th.bulkAssignSuccess': 'Ejercicio asignado a {count} paciente(s).',
     'th.bulkAssignError': 'La asignación falló — verifica tu conexión e inténtalo de nuevo.',
     'confirm.actionFailed': 'La acción falló — verifica tu conexión e inténtalo de nuevo.',
-    'clinic.loading': 'Cargando clínica…',
-    'clinic.loadError': 'No se pudo cargar la clínica — verifica tu conexión.',
     'nav.home': 'Inicio',
     'nav.progress': 'Progreso',
     'nav.messages': 'Mensajes',
@@ -837,7 +832,7 @@ let _plCreateMode = false;
 let _plTherapistData = null;
 let _plHiddenOpen = false;
 
-// ── Clinic state ──
+// ── Message listeners ──
 let _msgBadgeUnsub         = null;  // unsubscribe fn for patient unread badge listener
 let _msgThreadUnsub        = null;  // unsubscribe fn for active message thread listener
 let _msgPatientBadgesUnsub = null;  // unsubscribe fn for therapist sidebar unread badges
@@ -854,10 +849,6 @@ function unsubscribeMessageListeners() {
   if (_msgPatientBadgesUnsub) { _msgPatientBadgesUnsub(); _msgPatientBadgesUnsub = null; }
   _unreadByPatient = {};
 }
-let _myClinic      = null;   // clinic doc data or null
-let _myClinicId    = null;   // Firestore clinic document ID or null
-let _clinicInvites = [];     // pending invites for current user
-let _clinicLibrary = [];     // shared exercises in clinic library
 
 // ── Video recording state ──
 let mediaRecorder        = null;   // active MediaRecorder during a session
@@ -952,11 +943,6 @@ const VIDEO_TIERS = {
 
 // ── Feature flags — set to false to disable without deleting code ──
 const ANGLE_TRACKING_ENABLED = false;
-// Clinic (multi-therapist org) feature — HIDDEN for the initial pilot. The core
-// therapist↔patient loop doesn't need it, and org-level therapist vetting is a
-// post-pilot scale concern. This only hides the entry points + no-ops the entry
-// screens; the clinic code stays intact. Flip to true to bring it back.
-const CLINICS_ENABLED = false;
 
 // ── Consent / Notice of Privacy Practices version ──
 // Bump this date string whenever the consent language or the NPP materially
@@ -1219,6 +1205,10 @@ async function approvePatientRequest(patientEmail) {
   await db.collection('users').doc(patientEmail).update({ therapistEmail: me });
   await db.collection('connections').doc(me)
     .set({ patients: firebase.firestore.FieldValue.arrayUnion(patientEmail) }, { merge: true });
+  // Disconnecting archives the conversation. Reopen it, or a patient who comes
+  // back can never message this therapist again.
+  await db.collection('messageThreads').doc(getThreadId(me, patientEmail))
+    .set({ archived: false, participants: [me, patientEmail].sort() }, { merge: true });
   await db.collection('connectionRequests').doc(patientEmail)
     .update({ status: 'approved', decidedAt: new Date().toISOString() });
   // Past this line the patient IS connected. The audit entry and the list
@@ -1481,10 +1471,6 @@ const screenTitles = {
   progressScreen:      'Motus Medicine — My Progress',
   pendingScreen:       'Motus Medicine — Pending Approval',
   adminScreen:         'Motus Medicine — Admin Panel',
-  clinicScreen:        'Motus Medicine — My Clinic',
-  createClinicScreen:  'Motus Medicine — Create Clinic',
-  joinClinicScreen:    'Motus Medicine — Join Clinic',
-  clinicLibraryScreen: 'Motus Medicine — Clinic Library',
 };
 
 const AUTH_SCREENS = new Set(['loginScreen', 'signupScreen', 'forgotScreen', 'authActionScreen', 'roleScreen', 'connectScreen', 'pendingScreen', 'consentScreen']);
@@ -1864,12 +1850,9 @@ function showSettingsScreen() {
   // them, but keep it flush at the bottom for therapists (no nav, no gap).
   document.getElementById('settingsScreen').classList.toggle('settings-with-nav', isPatient);
   const discBtn = document.getElementById('settingsDisconnectBtn');
-  const clinicSec = document.getElementById('settingsClinicSection');
   // Was shown to every patient, connected or not — offering to disconnect
   // from nobody.
   if (discBtn) discBtn.hidden = !isPatient || !currentUser?.therapistEmail;
-  const isClinicOwner = !isPatient && _myClinic && _myClinic.ownerEmail === (currentUser?.email || '');
-  if (clinicSec) clinicSec.style.display = isClinicOwner ? '' : 'none';
   const modal = document.getElementById('settingsSavedModal');
   if (modal) modal.style.display = 'none';
   showScreen('settingsScreen');
@@ -2193,8 +2176,6 @@ async function loginSuccess() {
     // invites must never cost the therapist their session.
     loadPatientInvites();
     await loadConnectedPatients();
-    await loadMyClinic();
-    await loadMyInvites();
   } else if (currentRole === 'therapist_pending') {
     showScreen('pendingScreen');
   } else {
@@ -2267,9 +2248,6 @@ async function restoreScreen(saved) {
   // messagingScreen needs currentPatient set — can't restore
   if (currentRole === 'therapist') {
     if (saved === 'mlTrainerScreen' && ANGLE_TRACKING_ENABLED) { await startMLTrainer(); }
-    else if (saved === 'clinicScreen') { await showClinicScreen(); }
-    else if (saved === 'joinClinicScreen') { showJoinClinicScreen(); }
-    else if (saved === 'clinicLibraryScreen' && _myClinicId) { await showClinicLibraryScreen(); }
     // therapistScreen is already shown by loginSuccess — nothing to do
   } else if (currentRole === 'patient') {
     if (saved === 'exercisesScreen') { await showExercisesScreen(); }
@@ -2476,535 +2454,6 @@ async function rejectTherapist(email) {
     writeAuditLog('admin_action:reject_therapist', email);
     await loadAdminScreen();
   });
-}
-
-/* ══════════════════════════════════════════════════════════════════════════
-   SECTION 5c: CLINICS
-   ══════════════════════════════════════════════════════════════════════════ */
-
-function generateClinicCode() {
-  return String(Math.floor(100000 + Math.random() * 900000));
-}
-
-async function loadMyClinic() {
-  _myClinic = null;
-  _myClinicId = null;
-  if (!CLINICS_ENABLED) return;   // clinic feature hidden for the pilot
-  if (!currentUser) return;
-  const userDoc = await db.collection('users').doc(currentUser.email).get();
-  const clinicId = userDoc.exists ? userDoc.data().clinicId : null;
-  if (!clinicId) return;
-  const clinicDoc = await db.collection('clinics').doc(clinicId).get();
-  if (clinicDoc.exists) {
-    _myClinic = clinicDoc.data();
-    _myClinicId = clinicDoc.id;
-  } else {
-    // Stale clinicId — clear it
-    await db.collection('users').doc(currentUser.email).update({ clinicId: firebase.firestore.FieldValue.delete() });
-  }
-}
-
-async function loadMyInvites() {
-  _clinicInvites = [];
-  if (!currentUser) return;
-  const snap = await db.collection('clinicInvites')
-    .where('inviteeEmail', '==', currentUser.email)
-    .where('status', '==', 'pending')
-    .get();
-  _clinicInvites = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-  _updateClinicBadge();
-}
-
-function _updateClinicBadge() {
-  const badge = document.getElementById('clinicInviteBadge');
-  if (!badge) return;
-  const count = _clinicInvites.length;
-  badge.textContent = count;
-  badge.style.display = count > 0 ? 'inline-flex' : 'none';
-}
-
-function showMyClinicOrJoin() {
-  if (!CLINICS_ENABLED) return;   // clinic feature hidden for the pilot
-  if (_myClinicId) {
-    showClinicScreen();
-  } else {
-    showJoinClinicScreen();
-  }
-}
-
-function showCreateClinicScreen() {
-  document.getElementById('createClinicName').value = '';
-  document.getElementById('createClinicError').style.display = 'none';
-  showScreen('createClinicScreen');
-}
-
-async function createClinic() {
-  const name = document.getElementById('createClinicName').value.trim();
-  const errEl = document.getElementById('createClinicError');
-  if (!name) { errEl.textContent = 'Enter a clinic name.'; errEl.style.display = 'block'; return; }
-  if (_myClinicId) { errEl.textContent = 'You are already in a clinic. Leave it first.'; errEl.style.display = 'block'; return; }
-
-  const joinCode = generateClinicCode();
-  const clinicRef = db.collection('clinics').doc();
-  await clinicRef.set({
-    name,
-    ownerEmail: currentUser.email,
-    therapists: [currentUser.email],
-    joinCode,
-    joinCodeEnabled: true,
-    createdAt: new Date().toISOString(),
-    baaStatus: 'pending',
-  });
-  await db.collection('users').doc(currentUser.email).update({ clinicId: clinicRef.id });
-  await db.collection('clinicLibrary').doc(clinicRef.id).set({ sharedExercises: [] });
-
-  _myClinicId = clinicRef.id;
-  _myClinic = { name, ownerEmail: currentUser.email, therapists: [currentUser.email], joinCode, joinCodeEnabled: true };
-  logAnalyticsEvent('clinic_created');
-  showClinicScreen();
-}
-
-function showJoinClinicScreen() {
-  document.getElementById('joinClinicCodeInput').value = '';
-  document.getElementById('joinClinicError').style.display = 'none';
-  document.getElementById('joinClinicSuccess').style.display = 'none';
-  _renderInvitesList();
-  showScreen('joinClinicScreen');
-}
-
-function _renderInvitesList() {
-  const list = document.getElementById('clinicInvitesList');
-  if (!list) return;
-  if (_clinicInvites.length === 0) {
-    list.innerHTML = '<p class="clinic-empty-text">No pending invites.</p>';
-    return;
-  }
-  list.innerHTML = _clinicInvites.map(inv => `
-    <div class="clinic-invite-row">
-      <div>
-        <strong>${escapeHtml(inv.clinicName)}</strong>
-        <div class="clinic-invite-from">Invited by ${escapeHtml(inv.invitedBy)}</div>
-      </div>
-      <div class="clinic-invite-actions">
-        <button class="tp-btn tp-btn-sm tp-btn-primary" onclick="acceptInvite('${inv.id}')">Accept</button>
-        <button class="tp-btn tp-btn-sm tp-btn-secondary" onclick="declineInvite('${inv.id}')">Decline</button>
-      </div>
-    </div>
-  `).join('');
-}
-
-async function joinClinicByCode() {
-  const code = document.getElementById('joinClinicCodeInput').value.trim();
-  const errEl = document.getElementById('joinClinicError');
-  const succEl = document.getElementById('joinClinicSuccess');
-  errEl.style.display = 'none';
-  succEl.style.display = 'none';
-
-  if (code.length !== 6) { errEl.textContent = 'Enter a 6-digit code.'; errEl.style.display = 'block'; return; }
-  if (_myClinicId) { errEl.textContent = 'You are already in a clinic. Leave it first.'; errEl.style.display = 'block'; return; }
-
-  const snap = await db.collection('clinics')
-    .where('joinCode', '==', code)
-    .where('joinCodeEnabled', '==', true)
-    .get();
-
-  if (snap.empty) {
-    errEl.textContent = 'Invalid or disabled code. Ask the clinic owner for a valid code.';
-    errEl.style.display = 'block';
-    return;
-  }
-
-  const clinicDoc = snap.docs[0];
-  if ((clinicDoc.data().therapists || []).includes(currentUser.email)) {
-    errEl.textContent = 'You are already a member of this clinic.';
-    errEl.style.display = 'block';
-    return;
-  }
-
-  await clinicDoc.ref.update({ therapists: firebase.firestore.FieldValue.arrayUnion(currentUser.email) });
-  await db.collection('users').doc(currentUser.email).update({ clinicId: clinicDoc.id });
-
-  _myClinicId = clinicDoc.id;
-  _myClinic = { ...clinicDoc.data(), therapists: [...(clinicDoc.data().therapists || []), currentUser.email] };
-  logAnalyticsEvent('clinic_joined', { method: 'code' });
-  showClinicScreen();
-}
-
-async function acceptInvite(inviteId) {
-  const invite = _clinicInvites.find(i => i.id === inviteId);
-  if (!invite) return;
-  if (_myClinicId) { showNotice('You are already in a clinic. Leave it first.'); return; }
-
-  const clinicDoc = await db.collection('clinics').doc(invite.clinicId).get();
-  if (!clinicDoc.exists) {
-    await db.collection('clinicInvites').doc(inviteId).update({ status: 'declined' });
-    _clinicInvites = _clinicInvites.filter(i => i.id !== inviteId);
-    _renderInvitesList();
-    _updateClinicBadge();
-    return;
-  }
-
-  await clinicDoc.ref.update({ therapists: firebase.firestore.FieldValue.arrayUnion(currentUser.email) });
-  await db.collection('users').doc(currentUser.email).update({ clinicId: invite.clinicId });
-  await db.collection('clinicInvites').doc(inviteId).update({ status: 'accepted' });
-
-  _myClinicId = invite.clinicId;
-  _myClinic = { ...clinicDoc.data() };
-  if (!(_myClinic.therapists || []).includes(currentUser.email)) {
-    _myClinic = { ..._myClinic, therapists: [...(_myClinic.therapists || []), currentUser.email] };
-  }
-  _clinicInvites = _clinicInvites.filter(i => i.id !== inviteId);
-  _updateClinicBadge();
-  logAnalyticsEvent('clinic_joined', { method: 'invite' });
-  showClinicScreen();
-}
-
-async function declineInvite(inviteId) {
-  await db.collection('clinicInvites').doc(inviteId).update({ status: 'declined' });
-  _clinicInvites = _clinicInvites.filter(i => i.id !== inviteId);
-  _renderInvitesList();
-  _updateClinicBadge();
-}
-
-async function showClinicScreen() {
-  if (!CLINICS_ENABLED) return;   // clinic feature hidden for the pilot
-  // F-017: show loading placeholder before async fetch
-  const content = document.getElementById('clinicScreenContent');
-  if (content) {
-    const loadingEl = document.createElement('p');
-    loadingEl.className = 'clinic-loading-msg';
-    loadingEl.setAttribute('aria-live', 'polite');
-    loadingEl.textContent = t('clinic.loading');
-    content.replaceChildren(loadingEl);
-  }
-  showScreen('clinicScreen');
-  try {
-    // F-018: wrap in try/catch; render error on failure
-    await loadMyClinic();
-  } catch (e) {
-    console.error('[Motus] showClinicScreen error:', e);
-    if (content) {
-      const errEl = document.createElement('p');
-      errEl.className = 'clinic-load-error';
-      errEl.setAttribute('aria-live', 'polite');
-      errEl.textContent = t('clinic.loadError');
-      content.replaceChildren(errEl);
-    }
-    return;
-  }
-  if (!_myClinic) { showJoinClinicScreen(); return; }
-  _renderClinicScreen();
-}
-
-function _renderClinicScreen() {
-  if (!_myClinic) return;
-  const isOwner = _myClinic.ownerEmail === currentUser.email;
-  const members = _myClinic.therapists || [];
-
-  const memberRows = members.map(email => {
-    const isMe = email === currentUser.email;
-    const isMemberOwner = email === _myClinic.ownerEmail;
-    return `<div class="clinic-member-row">
-      <div class="clinic-member-info">
-        <span class="clinic-member-email">${escapeHtml(email)}</span>
-        ${isMemberOwner ? '<span class="clinic-role-tag clinic-owner-tag">Owner</span>' : ''}
-        ${isMe ? '<span class="clinic-role-tag clinic-you-tag">You</span>' : ''}
-      </div>
-      ${isOwner && !isMe ? `<button class="tp-btn tp-btn-sm tp-btn-danger" onclick="removeClinicMember('${escJsAttr(email)}')">Remove</button>` : ''}
-    </div>`;
-  }).join('');
-
-  const codeSection = isOwner ? `
-    <div class="clinic-section-card">
-      <div class="clinic-section-label">Join Code</div>
-      <div class="clinic-code-row">
-        <span class="clinic-join-code">${_myClinic.joinCodeEnabled ? _myClinic.joinCode : '——————'}</span>
-        <button class="clinic-text-btn" onclick="copyClinicJoinCode()">Copy</button>
-        <button class="clinic-text-btn" onclick="regenerateClinicCode()">Regenerate</button>
-        <button class="clinic-text-btn" onclick="toggleClinicCode()">${_myClinic.joinCodeEnabled ? 'Disable' : 'Enable'}</button>
-      </div>
-      <div class="clinic-section-label clinic-section-label-mt">Invite by Email</div>
-      <div class="clinic-invite-input-row">
-        <input type="email" id="clinicInviteEmail" class="clinic-invite-input" placeholder="colleague@clinic.com" />
-        <button class="tp-btn tp-btn-sm tp-btn-primary" onclick="sendClinicInvite()">Invite</button>
-      </div>
-      <div id="clinicInviteMsg" class="clinic-msg" style="display:none"></div>
-    </div>
-  ` : '';
-
-  document.getElementById('clinicScreenContent').innerHTML = `
-    <div class="clinic-name-header">${escapeHtml(_myClinic.name)}</div>
-    ${codeSection}
-    <div class="clinic-section-card">
-      <div class="clinic-section-label">Members (${members.length})</div>
-      <div class="clinic-members-list">${memberRows}</div>
-    </div>
-    <div class="clinic-bottom-actions">
-      <button class="tp-btn tp-btn-primary" onclick="showClinicLibraryScreen()">Shared Exercise Library</button>
-      <button class="tp-btn tp-btn-secondary" onclick="confirmLeaveClinic()">${isOwner && members.length === 1 ? 'Disband Clinic' : 'Leave Clinic'}</button>
-    </div>
-  `;
-}
-
-function copyClinicJoinCode() {
-  if (!_myClinic || !_myClinic.joinCodeEnabled) return;
-  navigator.clipboard.writeText(_myClinic.joinCode).catch(() => {});
-}
-
-async function regenerateClinicCode() {
-  if (!_myClinicId || !_myClinic || _myClinic.ownerEmail !== currentUser.email) return;
-  if (!await confirmModal('Regenerate join code? The old code will stop working immediately.')) return;
-  const newCode = generateClinicCode();
-  await db.collection('clinics').doc(_myClinicId).update({ joinCode: newCode });
-  _myClinic.joinCode = newCode;
-  _renderClinicScreen();
-}
-
-async function toggleClinicCode() {
-  if (!_myClinicId || !_myClinic || _myClinic.ownerEmail !== currentUser.email) return;
-  const newVal = !_myClinic.joinCodeEnabled;
-  await db.collection('clinics').doc(_myClinicId).update({ joinCodeEnabled: newVal });
-  _myClinic.joinCodeEnabled = newVal;
-  _renderClinicScreen();
-}
-
-async function sendClinicInvite() {
-  const email = (document.getElementById('clinicInviteEmail').value || '').trim().toLowerCase();
-  const msgEl = document.getElementById('clinicInviteMsg');
-  msgEl.style.display = 'none';
-  if (!email || !email.includes('@')) {
-    msgEl.textContent = 'Enter a valid email.';
-    msgEl.style.display = 'block';
-    msgEl.style.color = 'var(--danger)';
-    return;
-  }
-  if (!_myClinicId || !_myClinic || _myClinic.ownerEmail !== currentUser.email) return;
-  if ((_myClinic.therapists || []).includes(email)) {
-    msgEl.textContent = `${email} is already in the clinic.`;
-    msgEl.style.display = 'block';
-    msgEl.style.color = 'var(--danger)';
-    return;
-  }
-
-  const existing = await db.collection('clinicInvites')
-    .where('clinicId', '==', _myClinicId)
-    .where('inviteeEmail', '==', email)
-    .where('status', '==', 'pending')
-    .get();
-  if (!existing.empty) {
-    msgEl.textContent = 'Invite already pending for that email.';
-    msgEl.style.display = 'block';
-    msgEl.style.color = 'var(--muted)';
-    return;
-  }
-
-  await db.collection('clinicInvites').add({
-    clinicId: _myClinicId,
-    clinicName: _myClinic.name,
-    inviteeEmail: email,
-    invitedBy: currentUser.email,
-    status: 'pending',
-    createdAt: new Date().toISOString(),
-  });
-  msgEl.textContent = `Invite sent to ${email}.`;
-  msgEl.style.display = 'block';
-  msgEl.style.color = 'var(--green)';
-  document.getElementById('clinicInviteEmail').value = '';
-}
-
-async function removeClinicMember(email) {
-  if (!_myClinicId || !_myClinic || _myClinic.ownerEmail !== currentUser.email) return;
-  if (!await confirmModal(`Remove ${email} from the clinic?`)) return;
-  await db.collection('clinics').doc(_myClinicId).update({
-    therapists: firebase.firestore.FieldValue.arrayRemove(email),
-  });
-  await db.collection('users').doc(email).update({ clinicId: firebase.firestore.FieldValue.delete() });
-  _myClinic.therapists = (_myClinic.therapists || []).filter(e => e !== email);
-  _renderClinicScreen();
-}
-
-async function confirmLeaveClinic() {
-  if (!_myClinicId || !_myClinic) return;
-  const isOwner = _myClinic.ownerEmail === currentUser.email;
-  const members = _myClinic.therapists || [];
-
-  if (isOwner && members.length === 1) {
-    if (!await confirmModal('Disband this clinic? The clinic and its shared exercise library will be permanently deleted.')) return;
-    await db.collection('clinicLibrary').doc(_myClinicId).delete();
-    await db.collection('clinics').doc(_myClinicId).delete();
-    await db.collection('users').doc(currentUser.email).update({ clinicId: firebase.firestore.FieldValue.delete() });
-    _myClinic = null;
-    _myClinicId = null;
-    showScreen('therapistScreen');
-    return;
-  }
-
-  if (isOwner) {
-    const newOwner = members.find(e => e !== currentUser.email);
-    if (!await confirmModal(`Leaving will transfer ownership to ${newOwner}. Continue?`)) return;
-    await db.collection('clinics').doc(_myClinicId).update({
-      ownerEmail: newOwner,
-      therapists: firebase.firestore.FieldValue.arrayRemove(currentUser.email),
-    });
-  } else {
-    if (!await confirmModal('Leave this clinic?')) return;
-    await db.collection('clinics').doc(_myClinicId).update({
-      therapists: firebase.firestore.FieldValue.arrayRemove(currentUser.email),
-    });
-  }
-
-  await db.collection('users').doc(currentUser.email).update({ clinicId: firebase.firestore.FieldValue.delete() });
-  _myClinic = null;
-  _myClinicId = null;
-  showScreen('therapistScreen');
-}
-
-/* ══════════════════════════════════════════════════════════════════════════
-   SECTION 5d: CLINIC LIBRARY
-   ══════════════════════════════════════════════════════════════════════════ */
-
-async function loadClinicLibrary() {
-  _clinicLibrary = [];
-  if (!_myClinicId) return;
-  try {
-    const doc = await db.collection('clinicLibrary').doc(_myClinicId).get();
-    if (doc.exists) _clinicLibrary = doc.data().sharedExercises || [];
-  } catch (e) {
-    _clinicLibrary = [];
-  }
-}
-
-async function showClinicLibraryScreen() {
-  if (!CLINICS_ENABLED) return;   // clinic feature hidden for the pilot
-  if (!_myClinicId) return;
-  await loadClinicLibrary();
-  _renderClinicLibrary();
-  showScreen('clinicLibraryScreen');
-}
-
-function _renderClinicLibrary() {
-  const list = document.getElementById('clinicLibraryList');
-  if (!list) return;
-  const nameEl = document.getElementById('clinicLibName');
-  if (nameEl && _myClinic) nameEl.textContent = _myClinic.name;
-
-  if (_clinicLibrary.length === 0) {
-    list.innerHTML = '<p class="clinic-empty-text">No exercises shared yet. Use the button above to share from your Protocol Library.</p>';
-    return;
-  }
-
-  const isOwner = _myClinic && _myClinic.ownerEmail === currentUser.email;
-  list.innerHTML = _clinicLibrary.map(ex => {
-    const isSharer = ex.sharedBy === currentUser.email;
-    const canRemove = isOwner || isSharer;
-    const date = ex.sharedAt ? new Date(ex.sharedAt).toLocaleDateString() : '';
-    return `<div class="clinic-lib-row">
-      <div class="clinic-lib-info">
-        <div class="clinic-lib-name">${escapeHtml(ex.name)}</div>
-        <div class="clinic-lib-meta">${ex.cat ? escapeHtml(ex.cat) + ' · ' : ''}Shared by ${escapeHtml(ex.sharedBy)}${date ? ' · ' + date : ''}</div>
-      </div>
-      <div class="clinic-lib-btns">
-        ${!isSharer ? `<button class="tp-btn tp-btn-sm tp-btn-primary" onclick="pullExerciseFromClinic('${ex.shareId}')">Pull to Mine</button>` : ''}
-        ${canRemove ? `<button class="tp-btn tp-btn-sm tp-btn-danger" onclick="removeSharedExercise('${ex.shareId}')">Remove</button>` : ''}
-      </div>
-    </div>`;
-  }).join('');
-}
-
-async function shareExerciseToClinic(exerciseId) {
-  if (!_myClinicId) return;
-  if (!_plTherapistData) await loadTherapistLibrary();
-  const ex = (_plTherapistData.customExercises || []).find(e => e.id === exerciseId);
-  if (!ex) { showNotice('Exercise not found in your library.'); return; }
-
-  const shareId = exerciseId + '_' + currentUser.email.replace(/[^a-z0-9]/gi, '_');
-  if (_clinicLibrary.find(e => e.shareId === shareId)) {
-    showNotice('This exercise is already in the clinic library.'); return;
-  }
-
-  const shareEntry = {
-    ...ex,
-    shareId,
-    sharedBy: currentUser.email,
-    sharedAt: new Date().toISOString(),
-  };
-  await db.collection('clinicLibrary').doc(_myClinicId).update({
-    sharedExercises: firebase.firestore.FieldValue.arrayUnion(shareEntry),
-  });
-  _clinicLibrary.push(shareEntry);
-  logAnalyticsEvent('protocol_shared_to_clinic');
-  _renderClinicLibrary();
-  closeShareExerciseModal();
-}
-
-async function pullExerciseFromClinic(shareId) {
-  if (!_myClinicId) return;
-  const ex = _clinicLibrary.find(e => e.shareId === shareId);
-  if (!ex) return;
-  if (!_plTherapistData) await loadTherapistLibrary();
-
-  const existing = (_plTherapistData.customExercises || []).find(e => e.id === ex.id || e.id === ex.id + '_clinic');
-  if (existing) { showNotice('You already have this exercise in your library.'); return; }
-
-  const copy = { ...ex };
-  delete copy.shareId;
-  delete copy.sharedBy;
-  delete copy.sharedAt;
-  copy.createdAt = new Date().toISOString();
-
-  if (!_plTherapistData.customExercises) _plTherapistData.customExercises = [];
-  _plTherapistData.customExercises.push(copy);
-  exerciseLabels[copy.id] = copy.name;
-  await _saveTherapistLibrary();
-  logAnalyticsEvent('protocol_pulled_from_clinic');
-  buildProtocolLibrary();
-  showNotice(`"${ex.name}" added to your Protocol Library.`, 'success');
-}
-
-async function removeSharedExercise(shareId) {
-  if (!_myClinicId) return;
-  const ex = _clinicLibrary.find(e => e.shareId === shareId);
-  if (!ex) return;
-  const isOwner = _myClinic && _myClinic.ownerEmail === currentUser.email;
-  if (!isOwner && ex.sharedBy !== currentUser.email) return;
-  if (!await confirmModal(`Remove "${ex.name}" from the clinic library?`)) return;
-
-  await db.collection('clinicLibrary').doc(_myClinicId).update({
-    sharedExercises: firebase.firestore.FieldValue.arrayRemove(ex),
-  });
-  _clinicLibrary = _clinicLibrary.filter(e => e.shareId !== shareId);
-  _renderClinicLibrary();
-}
-
-function showShareExerciseModal() {
-  if (!_plTherapistData) {
-    loadTherapistLibrary().then(() => _renderShareModal());
-  } else {
-    _renderShareModal();
-  }
-}
-
-function _renderShareModal() {
-  const customs = (_plTherapistData && _plTherapistData.customExercises) || [];
-  const modal = document.getElementById('shareExerciseModal');
-  const list = document.getElementById('shareExerciseList');
-  if (!modal || !list) return;
-  if (customs.length === 0) {
-    list.innerHTML = '<p class="clinic-empty-text">No custom exercises yet. Create some in Protocol Library first.</p>';
-  } else {
-    list.innerHTML = customs.map(ex => `
-      <div class="clinic-share-row">
-        <span>${escapeHtml(ex.name)}</span>
-        <button class="tp-btn tp-btn-sm tp-btn-primary" onclick="shareExerciseToClinic('${ex.id}')">Share</button>
-      </div>
-    `).join('');
-  }
-  modal.style.display = 'flex';
-}
-
-function closeShareExerciseModal() {
-  const modal = document.getElementById('shareExerciseModal');
-  if (modal) modal.style.display = 'none';
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
@@ -5770,10 +5219,11 @@ function filterPatients(query) {
   });
 }
 
-function enableMobilePatientDetail(panel) {
-  if (window.innerWidth >= 1024) return;
+// Below 1024px the therapist sees one thing at a time: the patient list, or whatever
+// is in the main panel. Wider than that the CSS ignores this class and shows both, so
+// it is set at every width and rotating a tablet lands on the right view.
+function showMainPanelOnMobile() {
   document.getElementById('therapistScreen').classList.add('tp-mobile-detail');
-  panel.insertAdjacentHTML('afterbegin', '<div style="margin-bottom:16px;"><button class="tp-mobile-back-btn" style="padding:0" onclick="backToPatientList()">← All Patients</button></div>');
 }
 
 async function getPatientSessions(patientEmail) {
@@ -5838,7 +5288,7 @@ async function showRealPatient(patient) {
   // Count distinct workout DAYS, not raw docs: the app writes one session doc per
   // exercise, so 3 exercises/day for 6 days would otherwise read as "18 sessions"
   // instead of the meaningful "6 days worked out this week".
-  const sessions7d = new Set(recent7.map(s => new Date(s.date).toISOString().slice(0, 10))).size;
+  const sessions7d = new Set(recent7.map(s => localDayKey(s.date))).size;
   const _avgPain7dNumT = avgPainOf(recent7);
   const avgPain7d = _avgPain7dNumT === null ? '-' : _avgPain7dNumT.toFixed(1);
   const adhResultT = calcCompliance(sessions, protocols, 0, { nameFn: exName });
@@ -5983,6 +5433,10 @@ async function showRealPatient(patient) {
       </div>
     </div>`;
 
+  // Before the pain chart is drawn: a chart cannot size itself inside a hidden panel.
+  panel.insertAdjacentHTML('afterbegin', '<div class="tp-mobile-back"><button class="tp-mobile-back-btn" onclick="backToPatientList()">← All Patients</button></div>');
+  showMainPanelOnMobile();
+
   if (sessions.length > 0) {
     window._painChartSessions = sessions;
     renderPainChart(sessions, 30);
@@ -6016,7 +5470,6 @@ async function showRealPatient(patient) {
     };
   }
   subscribeThread('therapistMsgThread', currentUser.email, patient.email, `Send a message to ${(patient.name || '').split(' ')[0] || 'your patient'}`);
-  enableMobilePatientDetail(panel);
   updateExerciseParamsUI(null, null);
 }
 
@@ -6253,9 +5706,9 @@ function buildSessionHistory(sessions, patientName) {
       html += `<button type="button" class="sh-more-btn" onclick="expandSessionHistory(this)">Show ${hiddenCount} earlier day${hiddenCount === 1 ? '' : 's'}</button><div class="sh-hidden-days" hidden>`;
     }
     const daySessions = byDay[day];
-    const dayDate = new Date(day);
+    const dayDate = dayKeyToDate(day);
     const dayLabel = dayDate.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = localDayKey(new Date());
     const isToday = day === todayStr;
     const exercisesMap = {};
     daySessions.forEach(s => {
@@ -7537,8 +6990,6 @@ async function saveSession() {
 document.addEventListener('DOMContentLoaded', () => {
   initLanguage();
   initTextSize();
-  // Clinic feature hidden for the pilot — remove its entry buttons from the DOM view.
-  if (!CLINICS_ENABLED) document.querySelectorAll('[data-clinic-entry]').forEach(el => { el.style.display = 'none'; });
   // Spanish not offered — remove the language pickers (see SPANISH_ENABLED).
   if (!SPANISH_ENABLED) document.querySelectorAll('[data-lang-toggle]').forEach(el => { el.style.display = 'none'; });
   if (AUTH_ACTION) { runAuthAction(); return; }  // branded verify/reset handler
@@ -8162,7 +7613,7 @@ function closeVideoModal() {
 
 function downloadSessionVideo(url, date, patientName) {
   const safeName = (patientName || 'patient').replace(/\s+/g, '-').replace(/[^a-zA-Z0-9-]/g, '');
-  const dateStr  = date ? new Date(date).toISOString().slice(0, 10) : 'unknown';
+  const dateStr  = date ? localDayKey(date) : 'unknown';
   const ext      = url.includes('.mp4') ? 'mp4' : 'webm';
   const filename = `motus-session-${safeName}-${dateStr}.${ext}`;
   fetch(url)
@@ -8283,8 +7734,7 @@ function groupSessionsByDay(sessions) {
   
   const grouped = {};
   expanded.forEach(s => {
-    const d = new Date(s.date);
-    const dayKey = d.toISOString().split('T')[0];
+    const dayKey = localDayKey(s.date);
     if (!grouped[dayKey]) grouped[dayKey] = [];
     grouped[dayKey].push(s);
   });
@@ -8308,9 +7758,9 @@ function buildProgressByDay(sessions) {
       html += `<button type="button" class="sh-more-btn" onclick="expandSessionHistory(this)">Show ${hiddenCount} earlier day${hiddenCount === 1 ? '' : 's'}</button><div class="sh-hidden-days" hidden>`;
     }
     const daySessions = byDay[day];
-    const dayDate = new Date(day);
+    const dayDate = dayKeyToDate(day);
     const dayLabel = dayDate.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = localDayKey(new Date());
     const isToday = day === todayStr;
     
     const exercisesMap = {};
@@ -8965,6 +8415,7 @@ async function openTherapistMessages() {
   if (!panel) return;
   const me = currentUser.email;
   setThRailActive('messages');
+  showMainPanelOnMobile();
   document.querySelectorAll('.patient-row').forEach(r => r.classList.remove('patient-row--active'));
 
   panel.innerHTML = `<div class="th-inbox">
@@ -9039,6 +8490,7 @@ function openTherapistThread(patientEmail, patientName) {
         <button class="th-thread-send" id="thInboxSend" aria-label="Send"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg></button>
       </div>
     </div>`;
+  showMainPanelOnMobile();
   subscribeThread('thInboxThread', me, patientEmail, `Send a message to ${first}`);
   const input = document.getElementById('thInboxInput');
   const send = document.getElementById('thInboxSend');
@@ -10559,17 +10011,6 @@ Object.assign(window, {
   // Camera session
   flipCamera, advanceSet, skipRest, completeSessionEarly, dismissSummary, dismissSummaryToProgress,
   openVideoModal, openSessionVideo, closeVideoModal, downloadSessionVideo,
-
-  // Clinics
-  showMyClinicOrJoin, showCreateClinicScreen, createClinic,
-  showJoinClinicScreen, joinClinicByCode, showClinicScreen,
-  acceptInvite, declineInvite, sendClinicInvite,
-  regenerateClinicCode, toggleClinicCode, copyClinicJoinCode,
-  removeClinicMember, confirmLeaveClinic,
-
-  // Clinic Library
-  showClinicLibraryScreen, shareExerciseToClinic, pullExerciseFromClinic,
-  removeSharedExercise, showShareExerciseModal, closeShareExerciseModal,
 
   // Therapist panel
   openInviteModal, closeInviteModal, cancelConnectRequest, checkConnectApproval, stopWatchingConnectApproval, openTherapistMessages, openTherapistThread, refreshPatientList,
