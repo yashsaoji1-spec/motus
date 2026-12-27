@@ -1833,6 +1833,7 @@ function showSettingsScreen() {
   // Was shown to every patient, connected or not — offering to disconnect
   // from nobody.
   if (discBtn) discBtn.hidden = !isPatient || !currentUser?.therapistEmail;
+  document.getElementById('settingsDownloadBtn').hidden = !isPatient;
   settingsNameChanged();
   toggleChangePassword(false);
   showScreen('settingsScreen');
@@ -8127,6 +8128,45 @@ function subscribeThread(containerId, myEmail, otherEmail, emptyMsg) {
 
 // ── Patient-side functions ────────────────────────────────────────────────────
 
+// Everything a patient can read about themselves, as the JSON file the Privacy
+// Policy promises. Videos are listed, not included.
+async function downloadMyData() {
+  const btn = document.getElementById('settingsDownloadBtn');
+  btn.disabled = true;
+  try {
+    const email = currentUser.email;
+    const [user, plan, sessions, messages] = await Promise.all([
+      db.collection('users').doc(email).get(),
+      db.collection('protocols').doc(email).get(),
+      db.collection('sessions').where('patientEmail', '==', email).get(),
+      db.collection('messages').where('participants', 'array-contains', email).get(),
+    ]);
+    const plain = snap => snap.docs.map(d => d.data());
+    // Firestore times print as {seconds, nanoseconds}; people read dates.
+    const readable = (key, value) =>
+      value && typeof value.seconds === 'number' && typeof value.nanoseconds === 'number'
+        ? new Date(value.seconds * 1000).toISOString() : value;
+    const file = JSON.stringify({
+      exportedAt: new Date().toISOString(),
+      account: { email, ...user.data() },
+      exercises: plan.data()?.items || [],
+      sessions: plain(sessions).sort((a, b) => a.date.localeCompare(b.date)),
+      messages: plain(messages),
+    }, readable, 2);
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([file], { type: 'application/json' }));
+    link.download = `motus-my-data-${localDayKey(new Date())}.json`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+    writeAuditLog('data_export', email);
+  } catch (e) {
+    console.error('[Motus] data download failed:', e);
+    showNotice('Your data could not be downloaded. Check your connection and try again.');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 async function deleteMyAccount() {
   // App-styled confirm modal (matches deleteProtocol/disconnect/reject) — replaces
   // the old native confirm(). The deletion runs only if the user confirms.
@@ -9876,7 +9916,7 @@ Object.assign(window, {
   // Patient flows
   startScanSession, startSessionWithProtocol, startSessionByIndex, showPatientHome,
   showProgressScreen, openPatientMessaging, sendMessageFromPatient, toggleMsgSend,
-  deleteMyAccount, disconnectFromTherapist, disconnectPatient,
+  deleteMyAccount, downloadMyData, disconnectFromTherapist, disconnectPatient,
 
   // Camera session
   flipCamera, advanceSet, skipRest, completeSessionEarly, dismissSummary, dismissSummaryToNext, dismissSummaryToProgress,
