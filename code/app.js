@@ -884,6 +884,7 @@ let _manualCamSetData    = [];    // array of {reps, pain, notes, videoUrl} for 
 let _manualCamCurrentSet = 1;     // current set number (1-indexed)
 let _manualCamTotalSets = 3;      // sets in THIS sitting (one round)
 let _manualCamSetsBefore = 0;     // sets already logged today before this sitting
+let _manualCamRoundDone = 0;      // how many of those belong to the round being finished now
 let _manualCamDayTarget  = 3;     // sets prescribed for the whole day
 let _manualCamExerciseIndex = 0;  // current exercise index (0-indexed)
 let _manualCamTotalExercises = 1; // total exercises in session
@@ -2790,13 +2791,12 @@ async function openManualCameraSession(protocol) {
   _manualCamProtocol = protocol;
   _manualCamSetData = [];
   manualCamCancelRest();
-  _manualCamTotalSets = protocol.sets || 3;
-  // Count sets already completed today for this protocol (works from any entry path)
-  const _todaySessions = await getPatientSessions(currentUser.email).catch(() => []);
-  const _today = new Date().toDateString();
-  const _alreadyDone = _todaySessions
-    .filter(s => s.protocolId === protocol.id && new Date(s.date).toDateString() === _today)
-    .reduce((sum, s) => sum + (s.setData?.length > 0 ? s.setData.length : 1), 0);
+  const _alreadyDone = await setsLoggedTodayFor(protocol);
+  // One sitting is one round of the prescribed sets. A patient who stopped after
+  // set 1 of 3 comes back to the 2 that are left, not to 3 more.
+  const _roundSets = protocol.sets || 3;
+  _manualCamRoundDone = _alreadyDone % _roundSets;
+  _manualCamTotalSets = _roundSets - _manualCamRoundDone;
   // Two different numbers, previously conflated into one. _manualCamCurrentSet
   // counts sets within THIS sitting and drives the end of it; the label counts
   // sets across the DAY. Clamping the second by the first is what made the 3rd
@@ -2866,8 +2866,8 @@ function manualCamSetReadyState() {
 function rdRenderCamProgress() {
   const el = document.getElementById('manualCamProgress');
   if (!el) return;
-  const total = _manualCamTotalSets || 1;
-  const cur = _manualCamCurrentSet || 1;
+  const total = _manualCamRoundDone + (_manualCamTotalSets || 1);
+  const cur = _manualCamRoundDone + (_manualCamCurrentSet || 1);
   let segs = '';
   for (let i = 1; i <= total; i++) {
     const cls = i < cur ? 'done' : i === cur ? 'current' : '';
