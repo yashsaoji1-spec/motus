@@ -75,7 +75,6 @@
       </div>
       <button class="rd-btn-primary" id="loginBtn" onclick="handleLogin()" data-i18n="auth.signIn" style="margin-top:6px">Sign In</button>
       <button class="rd-link-btn" onclick="showScreen('forgotScreen')" data-i18n="auth.forgotPassword">I forgot my password</button>
-      <button class="rd-link-btn" id="resendVerifyBtn" style="display:none;margin-top:0" onclick="resendVerification()" data-i18n="auth.resendVerify">Resend verification email</button>
       <div class="rd-auth-divider" data-i18n="auth.newToMotus">New to Motus?</div>
       <button class="rd-btn-outline" onclick="showScreen('signupScreen')" data-i18n="auth.createAccount">Create an Account</button>
       <div class="rd-lang-toggle" data-lang-toggle>
@@ -120,6 +119,27 @@
       <button class="rd-link-btn" onclick="showScreen('loginScreen')"><span data-i18n="signup.haveAccount">Already have an account?</span> <span data-i18n="signup.signIn">Sign in</span></button>
       <p class="rd-auth-legal"><span data-i18n="signup.legalPre">By creating an account you agree to our</span> <a href="/tos" target="_blank" data-legal="tos" data-i18n="signup.tos">Terms of Service</a> <span data-i18n="signup.and">and</span> <a href="/privacy" target="_blank" data-legal="privacy" data-i18n="signup.privacy">Privacy Policy</a>.</p>
     </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════
+     CONFIRM YOUR EMAIL
+═══════════════════════════════════════════════════════ -->
+<div id="verifyScreen" class="screen patient-scope">
+  <div class="rd-auth">
+    <div class="rd-auth-inner">
+      <div class="rd-badge-circle rd-badge-teal">
+        <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><polyline points="22 7 12 13 2 7"/></svg>
+      </div>
+      <h1 class="rd-auth-title">Check your email</h1>
+      <p class="rd-auth-sub">We sent a link to <strong id="verifyEmail"></strong>. Tap the link, then come back here.</p>
+      <div id="verifyError" class="rd-auth-error" style="display:none" aria-live="polite"></div>
+      <div id="verifySuccess" class="rd-auth-success" style="display:none" aria-live="polite"></div>
+      <button class="rd-btn-primary" id="verifyDoneBtn" onclick="checkEmailVerified()">I tapped the link</button>
+      <button class="rd-btn-outline rd-mt" id="verifyResendBtn" onclick="resendVerification()">Send it again</button>
+      <p class="rd-auth-legal">Can't find it? Look in your spam folder, and check that the address above is right.</p>
+      <button class="rd-link-btn" onclick="logout()">Use a different account</button>
     </div>
   </div>
 </div>

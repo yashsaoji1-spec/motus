@@ -106,18 +106,6 @@ const I18N = {
     'auth.passwordPlaceholder': 'Password',
     'auth.showPassword': 'Show password',
     'auth.hidePassword': 'Hide password',
-    'auth.resendVerify': 'Resend verification email',
-    'auth.resending': 'Sending…',
-    'auth.verifySent': 'Verification email sent. Check your inbox (and spam).',
-    'auth.resendNeedCreds': 'Enter your email and password, then tap Resend.',
-    'auth.resendFailed': 'Could not resend. Check your email and password.',
-    'auth.alreadyVerified': 'Your email is already verified — just sign in.',
-    // Mail now sends from motusmedicine.com via Resend and lands in the inbox,
-    // so the earlier "it will likely be in spam" warning is wrong — it sent
-    // people hunting through spam for something already in front of them. Keep
-    // a light mention: a new sending domain still gets filtered occasionally.
-    'auth.signupCreated': 'Account created. Check your email to verify before signing in — if you don’t see it, check spam.',
-    'auth.verifyRequired': 'Please verify your email before signing in. Check your inbox, and spam if it’s not there.',
     // Email action handler (verify / reset)
     'action.loadingTitle': 'Just a moment…',
     'action.loadingSub': 'Confirming your request.',
@@ -405,14 +393,6 @@ const I18N = {
     'auth.passwordPlaceholder': 'Contraseña',
     'auth.showPassword': 'Mostrar contraseña',
     'auth.hidePassword': 'Ocultar contraseña',
-    'auth.resendVerify': 'Reenviar correo de verificación',
-    'auth.resending': 'Enviando…',
-    'auth.verifySent': 'Correo de verificación enviado. Revisa tu bandeja (y spam).',
-    'auth.resendNeedCreds': 'Ingresa tu correo y contraseña, luego toca Reenviar.',
-    'auth.resendFailed': 'No se pudo reenviar. Verifica tu correo y contraseña.',
-    'auth.alreadyVerified': 'Tu correo ya está verificado: inicia sesión.',
-    'auth.signupCreated': 'Cuenta creada. Revisa tu correo para verificarla antes de iniciar sesión; si no lo ves, revisa la carpeta de spam.',
-    'auth.verifyRequired': 'Verifica tu correo antes de iniciar sesión. Revisa tu bandeja de entrada y, si no está ahí, la carpeta de spam.',
     // Email action handler (verify / reset)
     'action.loadingTitle': 'Un momento…',
     'action.loadingSub': 'Confirmando tu solicitud.',
@@ -994,7 +974,7 @@ const AUTH_ACTION = (() => {
 })();
 // True while resendVerification() drives its own sign-in/out, so the verification
 // gate in onAuthStateChanged doesn't race it.
-let _resendingVerification = false;
+let _signingUp = false;
 
 // ── Storage: loaded on first upload (not needed for first paint) ──
 let _storagePromise;
@@ -1031,9 +1011,12 @@ setTimeout(() => {
   }
 }, 6000);
 
-auth.onAuthStateChanged(async (firebaseUser) => {
+auth.onAuthStateChanged(enterApp);
+
+// Routes someone by who they are signed in as: null means signed out.
+async function enterApp(firebaseUser) {
   if (AUTH_ACTION) return;              // branded email-action handler owns the screen
-  if (_resendingVerification) return;  // resendVerification() manages its own session
+  if (_signingUp) return;              // submitSignup() routes when it is done
   if (!firebaseUser) {
     currentUser = null;
     currentRole = null;
@@ -1058,11 +1041,7 @@ auth.onAuthStateChanged(async (firebaseUser) => {
     // an affiliation that doesn't exist.
     const DEMO_EMAILS = new Set(['therapist@gmail.com', 'patient@gmail.com', 'test.patient@motus.com']);
     if (!import.meta.env.DEV && !firebaseUser.emailVerified && currentRole !== 'admin' && !DEMO_EMAILS.has(firebaseUser.email)) {
-      await auth.signOut();
-      showScreen('loginScreen');
-      showError('loginError', t('auth.verifyRequired'));
-      const rb = document.getElementById('resendVerifyBtn');
-      if (rb) rb.style.display = 'block';
+      showVerifyScreen(firebaseUser.email);
       return;
     }
     await loginSuccess();
@@ -1075,7 +1054,7 @@ auth.onAuthStateChanged(async (firebaseUser) => {
     currentRole = null;
     showScreen('loginScreen');
   }
-});
+}
 
 // ── Session timeout ────────────────────────────────────────────────────────
 const TIMEOUT_MS = 20 * 60 * 1000;
@@ -1430,6 +1409,7 @@ const screenTitles = {
   loginScreen:         'Motus Medicine — Sign In',
   signupScreen:        'Motus Medicine — Create Account',
   forgotScreen:        'Motus Medicine — Reset Password',
+  verifyScreen:        'Motus Medicine — Check Your Email',
   connectScreen:       'Motus Medicine — Connect to Therapist',
   patientScreen:       'Motus Medicine — Home',
   cameraScreen:        'Motus Medicine — Session',
@@ -1439,7 +1419,7 @@ const screenTitles = {
   adminScreen:         'Motus Medicine — Admin Panel',
 };
 
-const AUTH_SCREENS = new Set(['loginScreen', 'signupScreen', 'forgotScreen', 'authActionScreen', 'roleScreen', 'connectScreen', 'pendingScreen', 'consentScreen']);
+const AUTH_SCREENS = new Set(['loginScreen', 'signupScreen', 'forgotScreen', 'verifyScreen', 'authActionScreen', 'roleScreen', 'connectScreen', 'pendingScreen', 'consentScreen']);
 
 // ── In-app history ───────────────────────────────────────────────────────────
 // The browser Back button used to leave the site entirely, because screen
@@ -1519,10 +1499,6 @@ function showScreen(screenId) {
     currentFacingMode = 'user';
   }
 
-
-  // Resend-verification link is only relevant on a fresh unverified-login error
-  const _rb = document.getElementById('resendVerifyBtn');
-  if (_rb) _rb.style.display = 'none';
 
   // Reset forgot-password form if navigating away mid-flow
   if (screenId !== 'forgotScreen') {
@@ -1644,14 +1620,9 @@ async function submitSignup() {
   let accountCreated = false;
   let docWritten = false;
   let cred = null;
-  // Hold off the verification gate in onAuthStateChanged. Creating the account
-  // signs the user in, the gate sees emailVerified === false and signs them
-  // straight back out — which used to be harmless, because
-  // cred.user.sendEmailVerification() carried its own token. Now the send is a
-  // callable that needs the signed-in session, and losing it mid-flight arrives
-  // at the function as auth: MISSING and no email. Same flag resendVerification
-  // uses for the same reason.
-  _resendingVerification = true;
+  // Creating the account signs the user in, which would route them before their
+  // users/ document exists. Hold that off until everything here is done.
+  _signingUp = true;
   try {
     cred = await auth.createUserWithEmailAndPassword(email, password);
     accountCreated = true;
@@ -1664,10 +1635,10 @@ async function submitSignup() {
     await db.collection('users').doc(cred.user.email).set(docData);
     docWritten = true;
     await writeAuditLog('user_signup', cred.user.email);
-    await auth.signOut();
-    selectedRole = 'patient';
-    showScreen('loginScreen');
-    showError('loginError', t('auth.signupCreated'));
+    selectRole('patient');
+    document.getElementById('signupPassword').value = '';
+    _signingUp = false;
+    await enterApp(cred.user);
   } catch (e) {
     console.error('[Motus] signup failed:', e);
     // An Auth account whose setup never finished makes that address permanently
@@ -1699,13 +1670,13 @@ async function submitSignup() {
     } else if (accountCreated) {
       // The account is live even though setup didn't finish, so "try again"
       // would be a lie — the retry can only ever say "already in use".
-      msg = 'Your account was created, but setup did not finish. Sign in with these details, and use "Resend verification email" if you did not get one.';
+      msg = 'Your account was created, but setup did not finish. Sign in with these details to continue.';
     } else {
       msg = e.message || 'Sign up failed. Please try again.';
     }
     showError('signupError', msg);
   } finally {
-    _resendingVerification = false;
+    _signingUp = false;
     if (btn) { btn.disabled = false; btn.textContent = origText; }
   }
 }
@@ -1787,34 +1758,54 @@ async function sendVerificationEmail() {
   return fns.httpsCallable('sendVerificationEmail')({ lang: currentLang || 'en' });
 }
 
-// Re-send the verification email using the credentials already typed on the login
-// form. sendEmailVerification needs a signed-in user, so we sign in, send, sign out.
+// Shown while someone is signed in with an address they have not confirmed.
+function showVerifyScreen(email) {
+  document.getElementById('verifyEmail').textContent = email;
+  showScreen('verifyScreen');
+}
+
 async function resendVerification() {
-  const email    = document.getElementById('loginEmail').value.trim().toLowerCase();
-  const password = document.getElementById('loginPassword').value;
-  if (!email || !password) { showError('loginError', t('auth.resendNeedCreds')); return; }
-  const btn = document.getElementById('resendVerifyBtn');
-  const orig = btn ? btn.textContent : '';
-  if (btn) { btn.disabled = true; btn.textContent = t('auth.resending'); }
-  _resendingVerification = true;
+  hideError('verifyError');
+  hideError('verifySuccess');
+  const btn = document.getElementById('verifyResendBtn');
+  btn.disabled = true;
   try {
-    const cred = await auth.signInWithEmailAndPassword(email, password);
-    if (cred.user.emailVerified) {
-      await auth.signOut();
-      showError('loginError', t('auth.alreadyVerified'));
-      if (btn) btn.style.display = 'none';
-      return;
-    }
     await sendVerificationEmail();
-    await auth.signOut();
-    showError('loginError', t('auth.verifySent'));
+    showError('verifySuccess', 'Sent. It can take a minute to arrive.');
   } catch (e) {
-    showError('loginError', t('auth.resendFailed'));
+    const tooSoon = e.code === 'functions/resource-exhausted';
+    if (!tooSoon) console.error('[Motus] resendVerification failed:', e);
+    showError('verifyError', tooSoon
+      ? 'We just sent one. Wait a minute, then try again.'
+      : 'It could not be sent. Try again in a few minutes.');
   } finally {
-    _resendingVerification = false;
-    if (btn) { btn.disabled = false; btn.textContent = orig; }
+    btn.disabled = false;
   }
 }
+
+// quiet: checking on the user's behalf, so "not yet" is not worth a message.
+async function checkEmailVerified({ quiet = false } = {}) {
+  const user = auth.currentUser;
+  if (!user) { showScreen('loginScreen'); return; }
+  hideError('verifyError');
+  hideError('verifySuccess');
+  try {
+    await user.reload();
+    if (auth.currentUser.emailVerified) {
+      await auth.currentUser.getIdToken(true);   // the old token still says "not verified"
+      await enterApp(auth.currentUser);
+    } else if (!quiet) {
+      showError('verifyError', 'Not confirmed yet. Open the email we sent and tap the link in it.');
+    }
+  } catch (e) {
+    if (!quiet) showError('verifyError', 'Could not check. Check your connection and try again.');
+  }
+}
+
+// Coming back from the mail app is the moment to look.
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && document.getElementById('verifyScreen').classList.contains('active')) checkEmailVerified({ quiet: true });
+});
 
 // Settings screen
 function showSettingsScreen() {
@@ -9899,7 +9890,7 @@ Object.assign(window, {
   setLanguage, applyTranslations,
   // Auth
   handleLogin, handleForgot, selectRole, togglePassword,
-  resendVerification, submitAuthActionReset, finishAuthAction,
+  resendVerification, checkEmailVerified, submitAuthActionReset, finishAuthAction,
   submitSignup,
   showSettingsScreen, showSettingsBack, saveSettings, settingsNameChanged, toggleChangePassword, changePassword,
   handleConnect, skipConnect, goToConnect,
