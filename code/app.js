@@ -66,9 +66,6 @@ if ('serviceWorker' in navigator) {
   });
 }
 
-// ── MediaPipe stays on CDN — accessed via window at call time (not init time)
-//    to avoid race conditions on mobile where CDN scripts may load slowly ──
-
 /* ══════════════════════════════════════════════════════════════════════════
    SECTION 0: INTERNATIONALIZATION (i18n)
    Patient-facing surface is bilingual (en/es). Static strings carry a
@@ -758,7 +755,6 @@ function initLanguage() {
 let currentRole = null;
 let currentUser = null;
 let selectedRole = 'patient';
-let selectedProtocol = null;
 let _exercisesProtocols = [];
 let editingProtocolId = null;
 let _viewingPatientEmail = null;
@@ -792,12 +788,6 @@ function unsubscribeMessageListeners() {
 }
 
 // ── Video recording state ──
-let mediaRecorder        = null;   // active MediaRecorder during a session
-let recordedChunks       = [];     // Blob chunks accumulated from MediaRecorder
-let recordingSupported   = false;  // false on iOS/unsupported browsers — skip all recording logic
-let _pendingSessionDocId = null;   // Firestore doc ID to patch with videoUrl after upload completes
-let _recordingTimeout    = null;   // setTimeout handle for max-duration enforcement
-let _micStream           = null;   // audio-only stream for session recording
 
 // ── Demo recording state (Add Protocol modal) ──
 let _demoStream          = null;   // getUserMedia stream for demo camera
@@ -877,9 +867,6 @@ const VIDEO_TIERS = {
   session: { bitrate: 500_000, maxDurationSec: 600, expireDays: 30  },
   message: { bitrate: 300_000, maxDurationSec:  60, expireDays:  7  }
 };
-
-// ── Feature flags — set to false to disable without deleting code ──
-const ANGLE_TRACKING_ENABLED = false;
 
 // ── Consent / Notice of Privacy Practices version ──
 // Bump this date string whenever the consent language or the NPP materially
@@ -1035,7 +1022,6 @@ async function enterApp(firebaseUser) {
       return;
     }
     await loginSuccess();
-    loadMLModels();
     resetInactivityTimer();
   } catch (e) {
     console.warn('onAuthStateChanged: clearing stale session —', e.message);
@@ -1078,8 +1064,7 @@ function dismissTimeoutWarning() {
 }
 
 function autoLogout() {
-  const isRecording = (mediaRecorder && mediaRecorder.state !== 'inactive') ||
-                      (_manualCamRecorder && _manualCamRecorder.state !== 'inactive');
+  const isRecording = _manualCamRecorder && _manualCamRecorder.state !== 'inactive';
   if (isRecording) {
     _inactivityTimer = setTimeout(autoLogout, 30 * 1000);
     return;
@@ -1402,7 +1387,6 @@ const screenTitles = {
   verifyScreen:        'Motus Medicine — Check Your Email',
   connectScreen:       'Motus Medicine — Connect to Therapist',
   patientScreen:       'Motus Medicine — Home',
-  cameraScreen:        'Motus Medicine — Session',
   therapistScreen:     'Motus Medicine — Therapist Dashboard',
   progressScreen:      'Motus Medicine — My Progress',
   messagingScreen:     'Motus Medicine — Messages',
@@ -1478,20 +1462,6 @@ function showScreen(screenId) {
     }
     releaseExerciseLock();
   }
-
-  // Stop session camera when leaving camera screen
-  if (prevActive && prevActive.id === 'cameraScreen' && screenId !== 'cameraScreen') {
-    if (mediaRecorder && mediaRecorder.state !== 'inactive') {
-      mediaRecorder.stop();
-      recordedChunks = [];
-      mediaRecorder = null;
-      hideRecordingIndicator();
-    }
-    if (mpCamera) { mpCamera.stop(); mpCamera = null; }
-    if (_micStream) { _micStream.getTracks().forEach(t => t.stop()); _micStream = null; }
-    currentFacingMode = 'user';
-  }
-
 
   // Reset forgot-password form if navigating away mid-flow
   if (screenId !== 'forgotScreen') {
@@ -2081,7 +2051,6 @@ async function skipConnect() {
   // therapist, so skipping lands on an honest empty home rather than the
   // previous therapist's exercises.
   await updatePatientHomeScreen();
-  await initSetTracker();
   maybeStartTutorial();
 }
 
@@ -2134,7 +2103,6 @@ async function routePatient() {
     setPatientNav(0);
     showScreen('patientScreen');
     await updatePatientHomeScreen().catch(e => console.error('updatePatientHomeScreen:', e));
-    await initSetTracker().catch(e => console.error('initSetTracker:', e));
     maybeStartTutorial();
   } else {
     showScreen('connectScreen');
@@ -2182,7 +2150,6 @@ async function restoreScreen(saved) {
   // cameraScreen session state is gone on refresh — can't restore
   // messagingScreen needs currentPatient set — can't restore
   if (currentRole === 'therapist') {
-    if (saved === 'mlTrainerScreen' && ANGLE_TRACKING_ENABLED) { await startMLTrainer(); }
     // therapistScreen is already shown by loginSuccess — nothing to do
   } else if (currentRole === 'patient') {
     if (saved === 'progressScreen') { await showProgressScreen(); }
@@ -2191,8 +2158,6 @@ async function restoreScreen(saved) {
 }
 
 function logout() {
-  if (mpCamera) { mpCamera.stop(); mpCamera = null; }
-  if (restTimerInterval) { clearInterval(restTimerInterval); restTimerInterval = null; }
   sessionStorage.removeItem('motus_screen');
   signOutAndClearDevice();
 }
@@ -2220,9 +2185,6 @@ async function signOutAndClearDevice() {
 }
 
 function requestLogout() {
-  document.getElementById('logoutWarning').textContent = repCount > 0
-    ? `You have ${repCount} unsaved reps. Leaving now will lose this set's data.`
-    : 'You will be signed out of Motus.';
   document.getElementById('logoutModal').style.display = 'flex';
 }
 
@@ -2685,17 +2647,7 @@ async function startSessionWithProtocol(protocol) {
     return;
   }
 
-  selectedProtocol = protocol;
-  if (!ANGLE_TRACKING_ENABLED) {
-    openManualCameraSession(protocol);
-    return;
-  }
-  trackedJoints  = await loadTrackedJoints(currentUser.email);
-  jointMaxAngles = {};
-  showScreen('cameraScreen');
-  await loadPatientProtocol();
-  await initSetTracker();
-  if (!mpCamera) startCamera();
+  openManualCameraSession(protocol);
 }
 
 // Start Session goes straight to the first exercise that is not finished today.
@@ -2703,9 +2655,6 @@ async function startScanSession() {
   if (_nextExerciseIndex < 0) { await showPatientHome(); return; }
   await startSessionByIndex(_nextExerciseIndex);
 }
-
-// ── Manual session logging (used when ANGLE_TRACKING_ENABLED = false) ──────
-
 
 // ── Manual Camera Session (patient with video recording) ──
 
@@ -2956,9 +2905,6 @@ async function manualCamSaveSet() {
 }
 
 // Rest between sets, in the flow patients actually use.
-//
-// The startRestTimer()/beginRestCountdown() pair belongs to the angle-tracking
-// camera flow, which is behind ANGLE_TRACKING_ENABLED=false.
 //
 // There is deliberately no way to skip this, so it must never hold a patient
 // longer than prescribed:
@@ -3512,33 +3458,6 @@ function setFrequencyValue(perWeekId, perDayId, item) {
   });
 }
 
-// Thresholds use calibration convention: 0° = straight, higher = more bent.
-// flexAt: joint must bend TO or PAST this angle to count as flexed.
-// extendAt: joint must straighten TO or BELOW this angle to complete the rep.
-const EXERCISE_DEFAULTS = {
-  full_fist:         { metric:'angle', conditions:[{finger:'index',joint:'pip',flexAt:60,extendAt:15},{finger:'middle',joint:'pip',flexAt:60,extendAt:15},{finger:'ring',joint:'pip',flexAt:60,extendAt:15},{finger:'pinky',joint:'pip',flexAt:60,extendAt:15}], requireAll:true  },
-  hook_fist:         { metric:'angle', conditions:[{finger:'index',joint:'dip',flexAt:45,extendAt:15},{finger:'middle',joint:'dip',flexAt:45,extendAt:15},{finger:'ring',joint:'dip',flexAt:45,extendAt:15},{finger:'pinky',joint:'dip',flexAt:45,extendAt:15}], requireAll:true  },
-  tabletop_position: { metric:'angle', conditions:[{finger:'index',joint:'mcp',flexAt:50,extendAt:15},{finger:'middle',joint:'mcp',flexAt:50,extendAt:15},{finger:'ring',joint:'mcp',flexAt:50,extendAt:15},{finger:'pinky',joint:'mcp',flexAt:50,extendAt:15}], requireAll:true  },
-  index_flexion:     { metric:'angle', conditions:[{finger:'index', joint:'pip',flexAt:60,extendAt:15}], requireAll:false },
-  middle_flexion:    { metric:'angle', conditions:[{finger:'middle',joint:'pip',flexAt:60,extendAt:15}], requireAll:false },
-  ring_flexion:      { metric:'angle', conditions:[{finger:'ring',  joint:'pip',flexAt:60,extendAt:15}], requireAll:false },
-  pinky_flexion:     { metric:'angle', conditions:[{finger:'pinky', joint:'pip',flexAt:60,extendAt:15}], requireAll:false },
-  thumb_flexion:     { metric:'angle', conditions:[{finger:'thumb', joint:'mcp',flexAt:40,extendAt:12}], requireAll:false },
-  finger_flexion:    { metric:'angle', conditions:[{finger:'index',joint:'pip',flexAt:60,extendAt:15},{finger:'middle',joint:'pip',flexAt:60,extendAt:15},{finger:'ring',joint:'pip',flexAt:60,extendAt:15},{finger:'pinky',joint:'pip',flexAt:60,extendAt:15}], requireAll:false },
-  finger_extension:  { metric:'angle', conditions:[{finger:'index',joint:'mcp',flexAt:40,extendAt:10},{finger:'middle',joint:'mcp',flexAt:40,extendAt:10},{finger:'ring',joint:'mcp',flexAt:40,extendAt:10},{finger:'pinky',joint:'mcp',flexAt:40,extendAt:10}], requireAll:false },
-  grip_squeeze:      { metric:'angle', conditions:[{finger:'index',joint:'pip',flexAt:60,extendAt:15},{finger:'middle',joint:'pip',flexAt:60,extendAt:15},{finger:'ring',joint:'pip',flexAt:60,extendAt:15},{finger:'pinky',joint:'pip',flexAt:60,extendAt:15}], requireAll:true  },
-  thumb_index_opposition: { metric:'distance',  tipA:4,  tipB:8,  closeAt:0.08, openAt:0.25 },
-  thumb_opposition:       { metric:'distance',  tipA:4,  tipB:12, closeAt:0.08, openAt:0.25 },
-  finger_abduction:       { metric:'abduction', tipA:8,  tipB:20, spreadAt:0.30, closedAt:0.15 },
-  // New library exercises
-  straight_fist:         { metric:'angle', conditions:[{finger:'index',joint:'mcp',flexAt:50,extendAt:15},{finger:'index',joint:'pip',flexAt:60,extendAt:15},{finger:'middle',joint:'mcp',flexAt:50,extendAt:15},{finger:'middle',joint:'pip',flexAt:60,extendAt:15},{finger:'ring',joint:'mcp',flexAt:50,extendAt:15},{finger:'ring',joint:'pip',flexAt:60,extendAt:15},{finger:'pinky',joint:'mcp',flexAt:50,extendAt:15},{finger:'pinky',joint:'pip',flexAt:60,extendAt:15}], requireAll:true },
-  pip_blocking:          { metric:'angle', conditions:[{finger:'index',joint:'pip',flexAt:60,extendAt:15},{finger:'middle',joint:'pip',flexAt:60,extendAt:15},{finger:'ring',joint:'pip',flexAt:60,extendAt:15},{finger:'pinky',joint:'pip',flexAt:60,extendAt:15}], requireAll:false },
-  dip_blocking:          { metric:'angle', conditions:[{finger:'index',joint:'dip',flexAt:30,extendAt:10},{finger:'middle',joint:'dip',flexAt:30,extendAt:10}], requireAll:false },
-  thumb_ring_opposition:   { metric:'distance', tipA:4, tipB:16, closeAt:0.08, openAt:0.25 },
-  thumb_little_opposition: { metric:'distance', tipA:4, tipB:20, closeAt:0.08, openAt:0.25 },
-  index_middle_spread:     { metric:'abduction', tipA:8, tipB:12, spreadAt:0.20, closedAt:0.10 },
-};
-
 // Head-to-toe. The picker groups by category, and alphabetical/insertion order
 // made a therapist scroll past the ankle to reach the neck. Anything not listed
 // here sorts to the end alphabetically, so adding a category can't silently
@@ -3647,50 +3566,12 @@ const PROTOCOL_CATALOG = [
   { id:'standing_side_bend',       cat:'Core / Trunk',       dr:10, ds:2, df:'daily', desc:'Standing, slide one hand down the side of the leg, then return upright.' },
 ];
 
-// b is pivot. pip uses [MCP, PIP, TIP] = composite flexion, matching legacy middle-finger behavior.
-const FINGER_LANDMARK_MAP = {
-  thumb:  { mcp:[0,2,3],   pip:[2,3,4],    dip:null        },
-  index:  { mcp:[0,5,6],   pip:[5,6,8],    dip:[6,7,8]     },
-  middle: { mcp:[0,9,10],  pip:[9,10,12],  dip:[10,11,12]  },
-  ring:   { mcp:[0,13,14], pip:[13,14,16], dip:[14,15,16]  },
-  pinky:  { mcp:[0,17,18], pip:[17,18,20], dip:[18,19,20]  },
-};
-
-// {a,b,c} format used by TAM calc
-const CALIB_FINGERS = Object.fromEntries(
-  Object.entries(FINGER_LANDMARK_MAP).map(([finger, joints]) => [
-    finger,
-    Object.fromEntries(
-      Object.entries(joints).map(([joint, arr]) => [
-        joint,
-        arr ? { a: arr[0], b: arr[1], c: arr[2] } : null,
-      ])
-    ),
-  ])
-);
-
-const SWEEP_JOINTS = Object.entries(CALIB_FINGERS).flatMap(([finger, joints]) =>
-  Object.entries(joints)
-    .filter(([, def]) => def)
-    .map(([joint, def]) => ({
-      key: `${finger}-${joint}`,
-      finger,
-      joint,
-      def,
-    }))
-);
-
 async function getProtocols(patientEmail) {
   const doc = await db.collection('protocols').doc(patientEmail).get();
   if (!doc.exists) return [];
   const data = doc.data();
   if (data.items) return data.items;
   return [{ id: 'legacy', ...data }]; // old flat format
-}
-
-async function getExistingProtocol(patientEmail) {
-  const protocols = await getProtocols(patientEmail);
-  return protocols.length > 0 ? protocols[0] : null;
 }
 
 async function deleteProtocol(patientEmail, protocolId) {
@@ -3711,7 +3592,6 @@ async function deleteProtocol(patientEmail, protocolId) {
     const protoBody = document.querySelector('#tps-protocol .tp-colsec-body');
     if (protoBody) {
       protoBody.innerHTML = buildProtocolForm(patientEmail, refreshed);
-      updateExerciseParamsUI('full_fist', null);
     } else {
       const snap = await db.collection('users').doc(patientEmail).get();
       if (snap.exists) showRealPatient({ email: patientEmail, ...snap.data() });
@@ -3744,7 +3624,6 @@ async function editProtocol(patientEmail, protocolId) {
   if (typeEl) typeEl.value = p.exerciseType;
   const exNameEl = document.getElementById('apmExName');
   if (exNameEl) exNameEl.value = p.exerciseName || exName(p.exerciseType) || '';
-  updateExerciseParamsUI(p.exerciseType, p.exerciseParams || null);
   apmShowForm();
 
   const repsEl = document.getElementById('protocolReps');
@@ -3778,18 +3657,6 @@ async function editProtocol(patientEmail, protocolId) {
     // Nothing saved on the item — offer the saved demo for this exercise.
     _demoApplyLibraryFor(p.exerciseType);
   }
-}
-
-async function loadTrackedJoints(patientEmail) {
-  const doc = await db.collection('jointTracking').doc(patientEmail).get();
-  return doc.exists ? (doc.data().joints || []) : [];
-}
-
-async function saveTrackedJoints(patientEmail, joints) {
-  await db.collection('jointTracking').doc(patientEmail).set({
-    joints: [...joints],
-    updatedBy: currentUser?.email || ''
-  });
 }
 
 // ── Saved demo videos (per therapist, per exercise) ────────────────────────
@@ -4508,27 +4375,6 @@ async function assignProtocol() {
     exerciseType = newId;
   }
   document.getElementById('exerciseType').value = exerciseType;
-  const defaults = EXERCISE_DEFAULTS[exerciseType];
-
-  // Collect exerciseParams from the UI
-  let exerciseParams = null;
-  if (ANGLE_TRACKING_ENABLED) {
-    if (defaults && defaults.metric === 'angle') {
-      const conditionRows = document.querySelectorAll('#epConditionsList .ep-condition-row');
-      if (conditionRows.length === 0) { showNotice('Please add at least one joint condition.'); return; }
-      const conditions = Array.from(conditionRows).map(row => ({
-        finger:   row.querySelector('.ep-finger-select').value,
-        joint:    row.querySelector('.ep-joint-select').value,
-        flexAt:   parseFloat(row.querySelector('.ep-flex-at').value),
-        extendAt: parseFloat(row.querySelector('.ep-extend-at').value),
-      }));
-      const requireAllEl = document.getElementById('epRequireAll');
-      const requireAll   = requireAllEl ? requireAllEl.checked : (conditions.length > 1);
-      exerciseParams = { metric: 'angle', conditions, requireAll };
-    } else if (defaults && (defaults.metric === 'distance' || defaults.metric === 'abduction')) {
-      exerciseParams = { ...defaults };
-    }
-  }
 
   const reps = parseInt(document.getElementById('protocolReps').value);
   const sets = parseInt(document.getElementById('protocolSets').value);
@@ -4596,8 +4442,7 @@ async function assignProtocol() {
         if (demoVideoUrl !== undefined) edited.demoVideoUrl = demoVideoUrl;
         if (demoVideoUrl && demoFromLibrary) edited.demoFromLibrary = true;
         else delete edited.demoFromLibrary;
-        if (exerciseParams) edited.exerciseParams = exerciseParams;
-        else delete edited.exerciseParams;
+        delete edited.exerciseParams;
         return edited;
       });
       await db.collection('protocols').doc(patientEmail).set({ items: updated });
@@ -4618,7 +4463,6 @@ async function assignProtocol() {
       };
       if (demoVideoUrl) newItem.demoVideoUrl = demoVideoUrl;
       if (demoVideoUrl && demoFromLibrary) newItem.demoFromLibrary = true;
-      if (exerciseParams) newItem.exerciseParams = exerciseParams;
       await db.collection('protocols').doc(patientEmail).set({ items: [...existing, newItem] });
     }
     logAnalyticsEvent('protocol_assigned', { exercise_type: exerciseType });
@@ -4703,46 +4547,10 @@ function formatProtocol(p) {
   const dateStr = p.assignedAt ? new Date(p.assignedAt).toLocaleDateString('en-US', { month:'short', day:'numeric', year:'numeric' }) : '';
   const editedStr = p.editedAt ? ` · Edited ${new Date(p.editedAt).toLocaleDateString('en-US', { month:'short', day:'numeric', year:'numeric' })}` : '';
 
-  // Build exercise params summary
-  let paramsHTML = '';
-  const ep = p.exerciseParams;
-  if (ep && ep.metric === 'angle' && ep.conditions) {
-    const condStrs = ep.conditions.map(c =>
-      `<div class="proto-cond-row">
-        <span class="proto-cond-finger">${c.finger.charAt(0).toUpperCase() + c.finger.slice(1)}</span>
-        <span class="proto-cond-joint">${c.joint.toUpperCase()}</span>
-        <span class="proto-cond-range"><span class="proto-range-flex">${c.flexAt}°</span> → <span class="proto-range-ext">${c.extendAt}°</span></span>
-      </div>`
-    );
-    paramsHTML = `<div class="proto-params-box">
-      <div class="proto-params-title">Joint Conditions</div>
-      ${condStrs.join('')}
-      ${ep.conditions.length > 1 ? `<div class="proto-require-note">${ep.requireAll ? 'All joints required simultaneously' : 'Any single joint counts'}</div>` : ''}
-    </div>`;
-  } else if (ep && ep.metric === 'distance') {
-    paramsHTML = `<div class="proto-params-box"><div class="proto-params-title">Distance-based rep counting</div></div>`;
-  } else if (ep && ep.metric === 'abduction') {
-    paramsHTML = `<div class="proto-params-box"><div class="proto-params-title">Abduction / spread measurement</div></div>`;
-  }
-
   return `
     <div class="proto-detail-line">${p.reps} reps × ${p.sets} sets · ${getFrequencyLabel(p)}</div>
-    ${paramsHTML}
     ${p.notes ? `<p class="proto-notes">"${escapeHtml(p.notes)}"</p>` : ''}
     <p class="proto-meta">${escapeHtml(p.assignedBy)}${dateStr ? ` · ${dateStr}` : ''}${editedStr}</p>`;
-}
-
-async function loadPatientProtocol() {
-  if (!currentUser) return;
-  const protocol  = selectedProtocol || await getExistingProtocol(currentUser.email);
-  if (!protocol) return;
-  TARGET_REPS = protocol.reps;
-  totalSets   = protocol.sets || 3;
-  // Populate camera header with exercise info
-  const nameEl = document.getElementById('camExerciseName');
-  const setEl  = document.getElementById('camSetLabel');
-  if (nameEl) nameEl.textContent = exName(protocol.exerciseType, protocol.exerciseName);
-  if (setEl)  setEl.textContent  = `Set 1 of ${totalSets}`;
 }
 
 function setPatientNav(idx) {
@@ -5345,7 +5153,6 @@ async function showRealPatient(patient) {
   loadClinicalNotes(patient.email);
 
   applyUnreadUI();
-  updateExerciseParamsUI(null, null);
 }
 
 // A plain-text week for the therapist to paste into the clinic's own notes.
@@ -5765,7 +5572,6 @@ async function openAddProtocol(patientEmail, patientName) {
   modal.style.display = 'flex';
   document.body.style.overflow = 'hidden';
   _apmRenderLibrary('');
-  updateExerciseParamsUI(null, null);
   _demoMount('apmDemoCol', 'apm');
   _demoBlob = null;
   _demoExistingVideoUrl = null;
@@ -5850,7 +5656,6 @@ function apmSelectExercise(id) {
   document.getElementById('protocolReps').value = entry.dr;
   document.getElementById('protocolSets').value = entry.ds;
   setFrequencyValue('protocolPerWeek', 'protocolPerDay', entry);
-  updateExerciseParamsUI(id, null);
   // Auto-fill this therapist's saved demo for the exercise, if they have one.
   _demoApplyLibraryFor(id);
   apmShowForm();
@@ -6318,388 +6123,9 @@ async function _saveTherapistLibrary() {
   }
 }
 
-function epUpdateRequireAllVisibility() {
-  const count = document.querySelectorAll('#epConditionsList .ep-condition-row').length;
-  const row   = document.getElementById('epRequireAllRow');
-  if (row) row.style.display = count > 1 ? 'flex' : 'none';
-  document.querySelectorAll('.ep-remove-btn').forEach(btn => {
-    btn.style.visibility = 'visible';
-  });
-}
-
-function epAddCondition(finger = 'index', joint = 'pip', flexAt = 60, extendAt = 140) {
-  const list = document.getElementById('epConditionsList');
-  if (!list) return;
-  const row = document.createElement('div');
-  row.className = 'ep-condition-row';
-  const fingers = ['index','middle','ring','pinky','thumb'];
-  const fOpts = fingers.map(f => `<option value="${f}" ${f===finger?'selected':''}>${f.charAt(0).toUpperCase()+f.slice(1)}</option>`).join('');
-  const jOpts = ['mcp','pip','dip'].map(j => `<option value="${j}" ${j===joint?'selected':''}>${j.toUpperCase()}</option>`).join('');
-  row.innerHTML = `
-    <select class="ep-select ep-finger-select">${fOpts}</select>
-    <select class="ep-select ep-joint-select">${jOpts}</select>
-    <input type="number" class="ep-number-input ep-flex-at"    value="${flexAt}"    min="0" max="180" placeholder="Flex°">
-    <input type="number" class="ep-number-input ep-extend-at"  value="${extendAt}"  min="0" max="180" placeholder="Extend°">
-    <button class="ep-remove-btn" onclick="epRemoveCondition(this)" title="Remove">×</button>`;
-  list.appendChild(row);
-  epUpdateRequireAllVisibility();
-}
-
-function epRemoveCondition(btn) {
-  btn.closest('.ep-condition-row').remove();
-  epUpdateRequireAllVisibility();
-}
-
-function updateExerciseParamsUI(exerciseType, savedParams) {
-  const container = document.getElementById('exerciseParamsSection');
-  if (!container) return;
-  if (!ANGLE_TRACKING_ENABLED) { container.innerHTML = ''; container.style.display = 'none'; return; }
-  container.style.display = '';
-
-  const sel = document.getElementById('exerciseType');
-  if (sel && exerciseType) sel.value = exerciseType;
-
-  const defaults = EXERCISE_DEFAULTS[exerciseType];
-  if (!defaults) { container.innerHTML = ''; return; }
-
-  if (defaults.metric === 'distance') {
-    const tipName = defaults.tipB === 8 ? 'index finger' : defaults.tipB === 12 ? 'middle finger' : defaults.tipB === 16 ? 'ring finger' : defaults.tipB === 20 ? 'little finger' : 'target finger';
-    container.innerHTML = `<div class="ep-section"><p class="ep-desc-text">Rep counts when the thumb tip approaches the ${tipName} tip, then returns open.</p></div>`;
-    return;
-  }
-
-  if (defaults.metric === 'abduction') {
-    container.innerHTML = `<div class="ep-section"><p class="ep-desc-text">Rep counts when fingers spread wide, then return together.</p></div>`;
-    return;
-  }
-
-  // angle metric — normalize and build condition-list UI
-  const normalized = normalizeExerciseParams(savedParams ? { ...defaults, ...savedParams } : defaults);
-  const requireAllChecked = normalized.requireAll ? 'checked' : '';
-
-  container.innerHTML = `
-    <div class="ep-section">
-      <span class="ep-section-label">Joint Conditions</span>
-      <div class="ep-condition-header">
-        <span>Finger</span><span>Joint</span><span>Flex°</span><span>Extend°</span><span></span>
-      </div>
-      <div id="epConditionsList"></div>
-      <button class="ep-add-btn" onclick="epAddCondition()">+ Add Joint</button>
-    </div>
-    <div class="ep-require-all-row" id="epRequireAllRow" style="display:none">
-      <label class="ep-checkbox-label">
-        <input type="checkbox" id="epRequireAll" ${requireAllChecked}>
-        Require all joints simultaneously
-      </label>
-    </div>
-    <p class="ep-threshold-hint">0° = straight finger. Higher values = more bent.</p>`;
-
-  normalized.conditions.forEach(c => epAddCondition(c.finger, c.joint, c.flexAt, c.extendAt));
-}
-
 /* ══════════════════════════════════════════════════════════════════════════
-   SECTION 9: REP COUNTER  (patient session camera)
+   SECTION 9: STARTUP AND SESSION SUMMARY
    ══════════════════════════════════════════════════════════════════════════ */
-
-let TARGET_REPS = 10;
-let repCount    = 0;
-let fingerState = 'unknown';
-let lastROM     = 0;
-let lastTAM     = 0;
-let maxROMThisSession = 0;
-let maxTAMThisSession = 0;
-let sessionPaused = false;
-let lastRepTime = null;
-let setPainValues = [];
-let restTimerInterval = null;
-let restTimeRemaining = 30;
-let currentExerciseParams = null;
-let trackedJoints   = [];   // joint keys loaded at session start for per-joint angle tracking
-let jointMaxAngles  = {};   // max angle per tracked joint during the current set
-function getRestDuration() { return (_manualCamProtocol && _manualCamProtocol.restSeconds) || 30; }
-function playRepSound() {}
-
-let speedWarningTimeout = null;
-
-function showSpeedWarning() {
-  const el = document.getElementById('speedWarning');
-  if (!el) return;
-  el.classList.add('show');
-  clearTimeout(speedWarningTimeout);
-  speedWarningTimeout = setTimeout(() => el.classList.remove('show'), 2000);
-}
-
-
-function getMiddleFingerAngle(landmarks) {
-  const mcp = landmarks[9];
-  const pip = landmarks[10];
-  const tip = landmarks[12];
-  const v1  = { x: mcp.x - pip.x, y: mcp.y - pip.y };
-  const v2  = { x: tip.x - pip.x, y: tip.y - pip.y };
-  const dot = v1.x * v2.x + v1.y * v2.y;
-  const mag1 = Math.sqrt(v1.x ** 2 + v1.y ** 2);
-  const mag2 = Math.sqrt(v2.x ** 2 + v2.y ** 2);
-  return 180 - Math.acos(Math.max(-1, Math.min(1, dot / (mag1 * mag2)))) * (180 / Math.PI);
-}
-
-function calibAlphaFor(cutoff, dt) {
-  const tau = 1 / (2 * Math.PI * Math.max(cutoff, 1e-6));
-  return 1 / (1 + tau / Math.max(dt, 1e-6));
-}
-
-function sweepIsRealHand(landmarks) {
-  return Array.isArray(landmarks) && landmarks.length >= 21;
-}
-
-function calibDrawLandmarks(ctx, landmarks) {
-  if (!ctx || !landmarks || !window.drawConnectors || !window.drawLandmarks || !window.HAND_CONNECTIONS) return;
-  window.drawConnectors(ctx, landmarks, window.HAND_CONNECTIONS, { color: '#2D7FF9', lineWidth: 2 });
-  window.drawLandmarks(ctx, landmarks, { color: '#2D7FF9', lineWidth: 1, radius: 2 });
-}
-
-// Generic 2D joint angle — 0° = straight, higher = more bent (matches calibration tool)
-function getJointAngle(landmarks, triplet) {
-  const A = landmarks[triplet[0]], B = landmarks[triplet[1]], C = landmarks[triplet[2]];
-  const v1 = { x: A.x - B.x, y: A.y - B.y }, v2 = { x: C.x - B.x, y: C.y - B.y };
-  const dot = v1.x * v2.x + v1.y * v2.y;
-  const m1 = Math.sqrt(v1.x ** 2 + v1.y ** 2), m2 = Math.sqrt(v2.x ** 2 + v2.y ** 2);
-  if (m1 === 0 || m2 === 0) return 0;
-  return 180 - Math.acos(Math.max(-1, Math.min(1, dot / (m1 * m2)))) * (180 / Math.PI);
-}
-
-// Normalized tip-to-tip distance (wrist→middle-MCP as scale reference)
-function getTipDistance(landmarks, tipA, tipB) {
-  const ref = Math.sqrt((landmarks[9].x - landmarks[0].x) ** 2 + (landmarks[9].y - landmarks[0].y) ** 2);
-  if (ref === 0) return 1;
-  return Math.sqrt((landmarks[tipA].x - landmarks[tipB].x) ** 2 + (landmarks[tipA].y - landmarks[tipB].y) ** 2) / ref;
-}
-
-// Convert old flat exerciseParams format (fingers[]+joint) to conditions array format
-function normalizeExerciseParams(ep) {
-  if (!ep || ep.metric !== 'angle' || ep.conditions) return ep;
-  if (!ep.fingers || !ep.fingers.length) return null; // malformed old doc — treat as no params
-  return {
-    metric:     'angle',
-    conditions: ep.fingers.map(finger => ({ finger, joint: ep.joint, flexAt: ep.flexAt, extendAt: ep.extendAt })),
-    requireAll: ep.requireAll ?? false,
-  };
-}
-
-// Returns { isFlexed, isExtended, repAngle, conditions } based on currentExerciseParams
-function checkExerciseState(landmarks) {
-  const p = currentExerciseParams;
-  if (!p) return null;
-
-  if (p.metric === 'distance') {
-    const dist = getTipDistance(landmarks, p.tipA, p.tipB);
-    return { isFlexed: dist <= p.closeAt, isExtended: dist >= p.openAt, repAngle: Math.round(dist * 100), conditions: null };
-  }
-
-  if (p.metric === 'abduction') {
-    const spread = getTipDistance(landmarks, p.tipA, p.tipB);
-    return { isFlexed: spread >= p.spreadAt, isExtended: spread <= p.closedAt, repAngle: Math.round(spread * 100), conditions: null };
-  }
-
-  // metric === 'angle' — 0° = straight, higher = more bent
-  // flexed when angle >= flexAt (bent enough), extended when angle <= extendAt (straight enough)
-  if (!p.conditions || p.conditions.length === 0) return null;
-
-  const results = p.conditions.map(cond => {
-    const triplet = FINGER_LANDMARK_MAP[cond.finger]?.[cond.joint];
-    if (!triplet) return null;
-    const jointKey = `${cond.finger}-${cond.joint}`;
-    const trained  = getTrainedAngle(jointKey, landmarks);
-    const angle    = trained !== null ? trained : Math.round(getJointAngle(landmarks, triplet));
-    return {
-      finger:     cond.finger,
-      joint:      cond.joint,
-      angle,
-      flexAt:     cond.flexAt,
-      extendAt:   cond.extendAt,
-      isFlexed:   angle >= cond.flexAt,
-      isExtended: angle <= cond.extendAt,
-    };
-  }).filter(r => r !== null);
-
-  if (results.length === 0) return null;
-
-  const isFlexed   = p.requireAll ? results.every(r => r.isFlexed)   : results.some(r => r.isFlexed);
-  const isExtended = p.requireAll ? results.every(r => r.isExtended) : results.some(r => r.isExtended);
-  const repAngle   = Math.round(Math.max(...results.map(r => r.angle)));
-
-  return { isFlexed, isExtended, repAngle, conditions: results };
-}
-
-let _lastFeedback = '', _feedbackTimer = null;
-function updateRepFeedback(state) {
-  const el = document.getElementById('repFeedback');
-  if (!el) return;
-
-  if (!currentExerciseParams || !state) {
-    _lastFeedback = '';
-    clearTimeout(_feedbackTimer);
-    el.textContent = '';
-    return;
-  }
-
-  const needBend = fingerState !== 'flexed';
-  let msg;
-
-  // Distance / abduction metrics — no per-finger conditions
-  if (!state.conditions) {
-    const isAbduction = currentExerciseParams.metric === 'abduction';
-    if (isAbduction) {
-      msg = needBend ? 'Spread your fingers' : 'Bring your fingers together';
-    } else {
-      msg = needBend ? 'Close your hand' : 'Open your hand';
-    }
-  } else {
-    // Angle metric — find which fingers still need to move
-    const pending = needBend
-      ? state.conditions.filter(c => !c.isFlexed)
-      : state.conditions.filter(c => !c.isExtended);
-
-    const targets = pending.length > 0 ? pending : state.conditions;
-    const names   = [...new Set(targets.map(c => fingerLabel(c.finger)))];
-    const fingerStr = names.length === 1
-      ? names[0]
-      : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
-
-    msg = needBend ? `Bend your ${fingerStr}` : `Straighten your ${fingerStr}`;
-  }
-
-  if (msg === _lastFeedback) return;
-  _lastFeedback = msg;
-  clearTimeout(_feedbackTimer);
-  _feedbackTimer = setTimeout(() => {
-    el.style.opacity = '0';
-    setTimeout(() => { el.textContent = msg; el.style.opacity = '1'; }, 120);
-  }, 300);
-}
-
-function fingerLabel(finger) {
-  const map = { index: 'index finger', middle: 'middle finger', ring: 'ring finger', pinky: 'pinky', thumb: 'thumb' };
-  return map[finger] || finger;
-}
-
-// ── TAM (Total Arc of Motion) — cherry-picked from feature/ui ─────────────────
-function calcFingerTAM(landmarks, finger) {
-  const jDefs = CALIB_FINGERS[finger];
-  if (!jDefs) return 0;
-  let total = 0;
-  for (const joint of ['mcp', 'pip', 'dip']) {
-    const j = jDefs[joint];
-    if (!j) continue;
-    total += getJointAngle(landmarks, [j.a, j.b, j.c]);
-  }
-  return total;
-}
-
-function calcTAM(landmarks) {
-  let max = 0;
-  for (const finger of ['index', 'middle', 'ring', 'pinky']) {
-    const tam = calcFingerTAM(landmarks, finger);
-    if (tam > max) max = tam;
-  }
-  return max;
-}
-
-function updateRepCount(landmarks) {
-  if (sessionPaused) return;
-  let isFlexed, isExtended, repAngle;
-
-  if (currentExerciseParams) {
-    const state = checkExerciseState(landmarks);
-    if (!state) { updateRepFeedback(null); return; }
-    ({ isFlexed, isExtended, repAngle } = state);
-    updateRepFeedback(state);
-  } else {
-    // Legacy fallback — middle finger PIP (MCP→PIP→DIP), 0°=straight convention
-    const angle = getMiddleFingerAngle(landmarks);
-    repAngle = Math.round(angle); isFlexed = angle > 60; isExtended = angle < 15;
-    updateRepFeedback(null);
-  }
-
-  if (repAngle > maxROMThisSession) { maxROMThisSession = repAngle; lastROM = repAngle; }
-
-  // ── TAM tracking (data only, no live display) ──
-  const tam = calcTAM(landmarks);
-  if (tam > maxTAMThisSession) { maxTAMThisSession = tam; lastTAM = Math.round(tam); }
-
-  // Track per-joint max angles for joint monitoring charts
-  if (trackedJoints.length > 0) {
-    trackedJoints.forEach(key => {
-      const [finger, joint] = key.split('-');
-      const triplet = FINGER_LANDMARK_MAP[finger]?.[joint];
-      if (!triplet) return;
-      const trained = getTrainedAngle(key, landmarks);
-      const angle   = trained !== null ? trained : Math.round(getJointAngle(landmarks, triplet));
-      if (angle > (jointMaxAngles[key] || 0)) jointMaxAngles[key] = angle;
-    });
-  }
-
-  // Must start open-handed — entering camera with a fist won't count as a rep
-  if (fingerState === 'unknown') {
-    if (isExtended) fingerState = 'extended';
-    // Do NOT transition to flexed from unknown
-  } else if (isFlexed && fingerState === 'extended') {
-    fingerState = 'flexed';
-  } else if (isExtended && fingerState === 'flexed') {
-    fingerState = 'extended';
-    repCount++;
-    const now = Date.now();
-    if (lastRepTime !== null && (now - lastRepTime) < 1000) showSpeedWarning();
-    lastRepTime = now;
-    playRepSound();
-    updateRepUI();
-  }
-}
-
-function updateRepUI() {
-  document.getElementById('repDisplay').textContent    = repCount;
-  const repTarget = document.getElementById('repTargetDisplay');
-  if (repTarget) repTarget.textContent = `/ ${TARGET_REPS}`;
-  const pct = Math.min((repCount / TARGET_REPS) * 100, 100);
-  document.getElementById('progressFill').style.width  = pct + '%';
-  if (repCount >= TARGET_REPS) {
-    document.getElementById('targetDisplay').textContent      = TARGET_REPS;
-    document.getElementById('currentSetDisplay').textContent  = currentSet;
-    document.getElementById('totalSetsDisplay').textContent   = totalSets;
-    if (currentSet >= totalSets) {
-      document.getElementById('allSetsComplete').style.display = 'block';
-      document.getElementById('nextSetBtn').textContent = 'Finish Session';
-    }
-    document.getElementById('congratsOverlay').classList.add('show');
-    const camCtrl = document.querySelector('.cam-controls');
-    if (camCtrl) camCtrl.style.display = 'none';
-    sessionPaused = true;
-    // Rest begins the moment the set ends, not when the patient finishes
-    // tapping through the pain slider — that's how rest actually works. The
-    // countdown runs on the congrats card while they log pain, then carries
-    // its remaining time into the full-screen rest overlay.
-    if (currentSet < totalSets) beginRestCountdown();
-  }
-}
-
-async function saveSession() {
-  const now = new Date();
-  const doc = {
-    patientEmail:   currentUser.email,
-    date:           now.toISOString(),
-    reps:           repCount,
-    pain:           parseInt(document.getElementById('painSliderCongrats').value),
-    rom:            lastROM,
-    tam:            lastTAM,
-    therapistEmail: await getConnectedTherapist(),
-    exerciseType:   selectedProtocol?.exerciseType || '',
-    protocolId:     selectedProtocol?.id || '',
-    expireAt:       new Date(now.getTime() + 90 * 86400000)
-  };
-  if (Object.keys(jointMaxAngles).length > 0) doc.jointAngles = { ...jointMaxAngles };
-  const ref = await db.collection('sessions').add(doc);
-  _pendingSessionDocId = ref.id;
-  jointMaxAngles = {}; // reset after save so each set starts fresh
-}
 
 document.addEventListener('DOMContentLoaded', () => {
   initLanguage();
@@ -6707,198 +6133,10 @@ document.addEventListener('DOMContentLoaded', () => {
   // Spanish not offered — remove the language pickers (see SPANISH_ENABLED).
   if (!SPANISH_ENABLED) document.querySelectorAll('[data-lang-toggle]').forEach(el => { el.style.display = 'none'; });
   if (AUTH_ACTION) { runAuthAction(); return; }  // branded verify/reset handler
-  const painCongrats = document.getElementById('painSliderCongrats');
-  if (painCongrats) {
-    painCongrats.addEventListener('input', function() {
-      document.getElementById('painValueCongrats').textContent = this.value + ' / 10';
-    });
-  }
 });
-
-/* ══════════════════════════════════════════════════════════════════════════
-   SECTION 10: SET TRACKING
-   ══════════════════════════════════════════════════════════════════════════ */
-
-let currentSet   = 1;
-let totalSets    = 3;
-let setsComplete = 0;
-
-async function initSetTracker() {
-  // Reset all session state first — unconditionally, before any protocol loading
-  currentSet   = 1;
-  setsComplete = 0;
-  repCount     = 0;
-  fingerState  = 'unknown';
-  lastROM      = 0;
-  lastTAM      = 0;
-  maxROMThisSession = 0;
-  maxTAMThisSession = 0;
-  sessionPaused = false;
-  lastRepTime = null;
-  setPainValues = [];
-  jointMaxAngles = {};
-
-  if (selectedProtocol) {
-    totalSets   = selectedProtocol.sets || 3;
-    TARGET_REPS = selectedProtocol.reps || 10;
-    const rawEp = selectedProtocol.exerciseParams || EXERCISE_DEFAULTS[selectedProtocol.exerciseType] || null;
-    currentExerciseParams = normalizeExerciseParams(rawEp);
-  } else if (currentUser) {
-    const protocol = await getExistingProtocol(currentUser.email);
-    if (protocol) {
-      totalSets   = protocol.sets || 3;
-      TARGET_REPS = protocol.reps || 10;
-      const rawEp = protocol.exerciseParams || EXERCISE_DEFAULTS[protocol.exerciseType] || null;
-      currentExerciseParams = normalizeExerciseParams(rawEp);
-    } else {
-      currentExerciseParams = null;
-    }
-  }
-  renderSetDots();
-  updateRepUI();
-}
-
-function renderSetDots() {
-  const tracker = document.getElementById('setTracker');
-  if (!tracker) return;
-  tracker.innerHTML = '';
-  for (let i = 1; i <= totalSets; i++) {
-    const dot = document.createElement('div');
-    dot.className = 'set-dot';
-    if (i < currentSet)   { dot.classList.add('complete'); dot.textContent = i; }
-    else if (i === currentSet) { dot.classList.add('active'); dot.textContent = i; }
-    else                  { dot.textContent = i; }
-    tracker.appendChild(dot);
-  }
-}
-
-async function advanceSet() {
-  sessionPaused = false;
-  if (repCount >= TARGET_REPS) {
-    const painVal = parseInt(document.getElementById('painSliderCongrats').value);
-    setPainValues.push(painVal);
-    await saveSession();
-  }
-  setsComplete++;
-  document.getElementById('congratsOverlay').classList.remove('show');
-  // Reset the inline rest readout for the next set (it may be showing
-  // "Rest complete", which replaced its markup).
-  const restLine = document.getElementById('congratsRestLine');
-  if (restLine) {
-    restLine.style.display = 'none';
-    restLine.innerHTML = 'Resting — <strong id="congratsRestCount">30</strong>s left';
-  }
-  const camCtrlRestore = document.querySelector('.cam-controls');
-  if (camCtrlRestore) camCtrlRestore.style.display = '';
-  document.getElementById('allSetsComplete').style.display = 'none';
-  document.getElementById('nextSetBtn').textContent = 'Start Next Set';
-  if (setsComplete >= totalSets) {
-    if (recordingSupported) {
-      const videoBlob = await stopRecording();
-      if (videoBlob && videoBlob.size > 0) uploadVideo(videoBlob, _pendingSessionDocId, 'sessions', 'session');
-    }
-    showSessionSummary();
-    return;
-  }
-  currentSet++;
-  repCount = 0;
-  fingerState = 'unknown';
-  lastROM = 0;
-  lastTAM = 0;
-  maxROMThisSession = 0;
-  maxTAMThisSession = 0;
-  // Update camera header set label
-  const setEl = document.getElementById('camSetLabel');
-  if (setEl) setEl.textContent = `Set ${currentSet} of ${totalSets}`;
-  renderSetDots();
-  updateRepUI();
-  startRestTimer();
-}
-
-// Starts the clock at set completion. One interval drives both the small
-// readout on the congrats card and the full-screen overlay, so the two can
-// never disagree about how much rest is left.
-function beginRestCountdown() {
-  clearInterval(restTimerInterval);
-  restTimeRemaining = getRestDuration();
-  _renderRestTime();
-  const line = document.getElementById('congratsRestLine');
-  if (line) line.style.display = '';
-  restTimerInterval = setInterval(() => {
-    restTimeRemaining--;
-    _renderRestTime();
-    if (restTimeRemaining <= 0) {
-      clearInterval(restTimerInterval);
-      restTimerInterval = null;
-      const overlayVisible = document.getElementById('restTimerOverlay').style.display !== 'none';
-      // Only auto-advance if they're already waiting on the rest screen. If
-      // they're still logging pain, rest is simply done — don't yank the
-      // screen out from under them.
-      if (overlayVisible) skipRest();
-      else if (line) line.textContent = 'Rest complete';
-    }
-  }, 1000);
-}
-
-function _renderRestTime() {
-  const secs = Math.max(restTimeRemaining, 0);
-  const count = document.getElementById('restTimerCount');
-  if (count) count.textContent = secs;
-  const small = document.getElementById('congratsRestCount');
-  if (small) small.textContent = secs;
-  const fill = document.getElementById('restTimerFill');
-  if (fill) fill.style.width = (secs / getRestDuration()) * 100 + '%';
-}
-
-// Show the rest screen for whatever time is LEFT, rather than restarting the
-// clock — the patient has already been resting while logging their pain.
-function startRestTimer() {
-  sessionPaused = true;
-  if (restTimeRemaining <= 0) { skipRest(); return; }
-  document.getElementById('restTimerOverlay').style.display = 'flex';
-  _renderRestTime();
-}
-
-function skipRest() {
-  clearInterval(restTimerInterval);
-  restTimerInterval = null;
-  document.getElementById('restTimerOverlay').style.display = 'none';
-  document.getElementById('restTimerFill').style.width = '100%';
-  sessionPaused = false;
-}
-
-function showSessionSummary(partialReps = 0) {
-  const totalRepsCompleted = setsComplete * TARGET_REPS + partialReps;
-  const avgPain = setPainValues.length > 0
-    ? (setPainValues.reduce((a, b) => a + b, 0) / setPainValues.length).toFixed(1)
-    : '—';
-  const maxROM = Math.round(maxROMThisSession);
-  const maxTAM = Math.round(maxTAMThisSession);
-  document.getElementById('summaryTotalReps').textContent = totalRepsCompleted;
-  document.getElementById('summarySets').textContent      = setsComplete;
-  document.getElementById('summaryMaxROM').textContent    = maxROM + '°';
-  // D-1: patients see a worded pain level, never a bare 0-10 number
-  document.getElementById('summaryAvgPain').textContent   = avgPain === '—' ? '—' : painBucketLabel(parseFloat(avgPain));
-  let message = '';
-  if (avgPain !== '—' && parseFloat(avgPain) >= 7) {
-    message = 'Pain was high today. Consider mentioning this to your therapist.';
-  } else if (maxROM >= 120) {
-    message = 'Excellent range of motion today. Keep it up.';
-  } else if (maxROM >= 80) {
-    message = 'Good session. Consistency is key.';
-  } else if (totalRepsCompleted === 0) {
-    message = 'Session recorded. Start moving to track your range of motion next time.';
-  } else {
-    message = 'Session logged. Every rep counts toward your recovery.';
-  }
-  document.getElementById('summaryMessage').textContent = message;
-  document.getElementById('sessionSummaryOverlay').style.display = 'flex';
-}
 
 async function dismissSummary() {
   document.getElementById('sessionSummaryOverlay').style.display = 'none';
-  if (_micStream) { _micStream.getTracks().forEach(t => t.stop()); _micStream = null; }
-  await initSetTracker();
   showScreen('patientScreen');
   await updatePatientHomeScreen();
 }
@@ -6910,197 +6148,12 @@ async function dismissSummaryToNext() {
 
 async function dismissSummaryToProgress() {
   document.getElementById('sessionSummaryOverlay').style.display = 'none';
-  if (_micStream) { _micStream.getTracks().forEach(t => t.stop()); _micStream = null; }
-  await initSetTracker();
   await showProgressScreen();
 }
 
-async function completeSessionEarly() {
-  // Stop rest timer if running
-  clearInterval(restTimerInterval);
-  restTimerInterval = null;
-  document.getElementById('restTimerOverlay').style.display = 'none';
-  sessionPaused = false;
-
-  // Hide congrats overlay if visible
-  document.getElementById('congratsOverlay').classList.remove('show');
-  const camCtrlEnd = document.querySelector('.cam-controls');
-  if (camCtrlEnd) camCtrlEnd.style.display = '';
-
-  // Save current partial set if any reps were completed
-  if (repCount > 0) {
-    const painVal = parseInt(document.getElementById('painSlider').value);
-    setPainValues.push(painVal);
-    const endNow = new Date();
-    const doc = {
-      patientEmail:   currentUser.email,
-      date:           endNow.toISOString(),
-      reps:           repCount,
-      pain:           painVal,
-      rom:            lastROM,
-      tam:            lastTAM,
-      therapistEmail: await getConnectedTherapist(),
-      exerciseType:   selectedProtocol?.exerciseType || '',
-      protocolId:     selectedProtocol?.id || '',
-      expireAt:       new Date(endNow.getTime() + 90 * 86400000)
-    };
-    if (Object.keys(jointMaxAngles).length > 0) doc.jointAngles = { ...jointMaxAngles };
-    const ref = await db.collection('sessions').add(doc);
-    if (recordingSupported) {
-      const videoBlob = await stopRecording();
-      if (videoBlob && videoBlob.size > 0) uploadVideo(videoBlob, ref.id, 'sessions', 'session');
-    }
-  } else {
-    // No reps — discard recording
-    if (mediaRecorder && mediaRecorder.state !== 'inactive') {
-      mediaRecorder.stop();
-      recordedChunks = [];
-      mediaRecorder = null;
-      hideRecordingIndicator();
-    }
-  }
-
-  showSessionSummary(repCount > 0 ? repCount : 0);
-  if (_micStream) { _micStream.getTracks().forEach(t => t.stop()); _micStream = null; }
-}
-
 /* ══════════════════════════════════════════════════════════════════════════
-   SECTION 11: PATIENT SESSION CAMERA  (dashboard camera)
+   SECTION 11: VIDEO RECORDING AND COMPRESSION
    ══════════════════════════════════════════════════════════════════════════ */
-
-let currentFacingMode = 'user';
-
-function flipCamera() {
-  currentFacingMode = currentFacingMode === 'user' ? 'environment' : 'user';
-  if (mpCamera) { mpCamera.stop(); mpCamera = null; }
-  startCamera();
-}
-
-function isMobile() {
-  return /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
-}
-
-let mpCamera = null;
-
-var calHintTimer = null;
-
-function showCalError(msg) {
-  clearTimeout(calHintTimer);
-  document.getElementById('calOverlay').style.display = 'none';
-  var error = document.getElementById('calError');
-  document.getElementById('calErrorMsg').textContent = msg;
-  error.style.display = 'flex';
-}
-
-function updateMLStatusLine() {
-  const el = document.getElementById('mlStatusLine');
-  if (!el) return;
-  if (!currentExerciseParams?.conditions?.length) { el.textContent = ''; return; }
-  if (!_currentHandLabel) { el.textContent = 'Raw tracking'; return; }
-  const active = currentExerciseParams.conditions
-    .filter(c => _mlModels.has(`${c.finger}-${c.joint}-${_currentHandLabel}`))
-    .map(c => `${c.finger}-${c.joint}`);
-  if (active.length === 0) { el.textContent = 'Raw tracking'; return; }
-  el.innerHTML = 'ML' + active.map(j => `<span class="ml-tag">${j}</span>`).join('');
-}
-
-function startCamera() {
-  if (mpCamera) return;
-  if (!_micStream) {
-    navigator.mediaDevices.getUserMedia({ audio: true, video: false })
-      .then(s => { _micStream = s; })
-      .catch(() => {});
-  }
-  const sessionVideo  = document.getElementById('patientVideo');
-  const sessionCanvas = document.getElementById('patientCanvas');
-  const sessionCtx    = sessionCanvas.getContext('2d');
-  let hands;
-  try {
-    hands = new window.Hands({ locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}` });
-  } catch(e) {
-    showCalError('Hand tracking unavailable');
-    return;
-  }
-  hands.setOptions({ maxNumHands: 1, modelComplexity: isMobile() ? 0 : 1, minDetectionConfidence: 0.7, minTrackingConfidence: 0.5 });
-  let prevHandLabel = null;
-  hands.onResults(results => {
-    sessionCtx.clearRect(0, 0, sessionCanvas.width, sessionCanvas.height);
-    sessionCtx.drawImage(results.image, 0, 0, sessionCanvas.width, sessionCanvas.height);
-    const _rawHand = (results.multiHandedness?.[0]?.label || '').toLowerCase();
-    _currentHandLabel = _rawHand === 'left' ? 'right' : _rawHand === 'right' ? 'left' : null;
-    if (_currentHandLabel !== prevHandLabel) { prevHandLabel = _currentHandLabel; updateMLStatusLine(); }
-    if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
-      extractVisualFeatures(sessionCanvas, results.multiHandLandmarks[0]).then(f => { _currentFrameFeatures = f; });
-      for (const landmarks of results.multiHandLandmarks) {
-        const mobile = isMobile();
-        window.drawConnectors(sessionCtx, landmarks, window.HAND_CONNECTIONS, { color: '#2D7FF9', lineWidth: mobile ? 4 : 2 });
-        window.drawLandmarks(sessionCtx, landmarks, { color: '#2D7FF9', lineWidth: mobile ? 2 : 1, radius: mobile ? 4 : 2 });
-        updateRepCount(landmarks);
-      }
-    }
-
-  });
-
-  if (isMobile()) {
-    document.getElementById('flipCameraBtn').style.display = 'inline-block';
-    let active = true;
-    mpCamera = { stop: () => { active = false; } };
-
-    const doGetUserMedia = () => {
-      navigator.mediaDevices.getUserMedia({ video: { facingMode: currentFacingMode }, audio: false })
-        .then(stream => {
-          sessionVideo.srcObject = stream;
-          const processFrame = async () => {
-            if (!active) return;
-            if (sessionVideo.readyState >= 2) {
-              sessionCtx.clearRect(0, 0, sessionCanvas.width, sessionCanvas.height);
-              sessionCtx.drawImage(sessionVideo, 0, 0, sessionCanvas.width, sessionCanvas.height);
-              try { await hands.send({ image: sessionCanvas }); } catch(e) {}
-            }
-            if (active) requestAnimationFrame(processFrame);
-          };
-          sessionVideo.onloadedmetadata = () => {
-            sessionCanvas.width  = sessionVideo.videoWidth;
-            sessionCanvas.height = sessionVideo.videoHeight;
-            sessionCanvas.style.transform = currentFacingMode === 'user' ? 'scaleX(-1)' : 'none';
-            document.querySelector('.cam-viewport').style.aspectRatio = sessionVideo.videoWidth + '/' + sessionVideo.videoHeight;
-            processFrame();
-            recordingSupported = typeof MediaRecorder !== 'undefined' && !!getRecordingMimeType();
-            if (!mediaRecorder || mediaRecorder.state === 'inactive') {
-              startRecording(sessionCanvas);
-            }
-          };
-          mpCamera = {
-            stop: () => {
-              active = false;
-              stream.getTracks().forEach(t => t.stop());
-              sessionVideo.srcObject = null;
-            }
-          };
-        })
-        .catch(err => { showCalError('Camera unavailable — check permissions'); });
-    };
-
-    doGetUserMedia();
-  } else {
-    sessionVideo.addEventListener('loadedmetadata', () => {
-      sessionCanvas.width  = sessionVideo.videoWidth;
-      sessionCanvas.height = sessionVideo.videoHeight;
-      document.querySelector('.cam-viewport').style.aspectRatio = sessionVideo.videoWidth + '/' + sessionVideo.videoHeight;
-    }, { once: true });
-    mpCamera = new window.Camera(sessionVideo, {
-      onFrame: async () => {
-        if (sessionVideo.readyState >= 2) await hands.send({ image: sessionVideo });
-      },
-      width: 1280, height: 720,
-    });
-    mpCamera.start();
-    recordingSupported = typeof MediaRecorder !== 'undefined' && !!getRecordingMimeType();
-    if (!mediaRecorder || mediaRecorder.state === 'inactive') {
-      startRecording(sessionCanvas);
-    }
-  }
-}
 
 // ── Recording pipeline ──
 
@@ -7116,68 +6169,6 @@ function getRecordingMimeType() {
     if (MediaRecorder.isTypeSupported(t)) return t;
   }
   return '';
-}
-
-function showRecordingIndicator() {
-  const el = document.getElementById('recordingIndicator');
-  if (el) el.style.display = 'flex';
-}
-
-function hideRecordingIndicator() {
-  const el = document.getElementById('recordingIndicator');
-  if (el) el.style.display = 'none';
-}
-
-function startRecording(canvas, tier = 'session') {
-  if (!recordingSupported) return;
-  recordedChunks = [];
-  const mimeType = getRecordingMimeType();
-  if (!mimeType) { recordingSupported = false; return; }
-  let stream;
-  try { stream = canvas.captureStream(); } catch(e) { recordingSupported = false; return; }
-  if (_micStream && _micStream.getAudioTracks().length > 0) {
-    stream = new MediaStream([
-      ...stream.getVideoTracks(),
-      ..._micStream.getAudioTracks()
-    ]);
-  }
-  const bitrate = VIDEO_TIERS[tier]?.bitrate ?? VIDEO_TIERS.session.bitrate;
-  try {
-    mediaRecorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: bitrate });
-  } catch(e) { recordingSupported = false; return; }
-  mediaRecorder.ondataavailable = e => { if (e.data && e.data.size > 0) recordedChunks.push(e.data); };
-  mediaRecorder.start(1000);
-  showRecordingIndicator();
-  const maxDur = VIDEO_TIERS[tier]?.maxDurationSec;
-  if (maxDur) {
-    _recordingTimeout = setTimeout(() => {
-      if (mediaRecorder && mediaRecorder.state === 'recording') {
-        mediaRecorder.stop();
-        hideRecordingIndicator();
-      }
-    }, maxDur * 1000);
-  }
-}
-
-function stopRecording() {
-  clearTimeout(_recordingTimeout);
-  _recordingTimeout = null;
-  return new Promise(resolve => {
-    if (!mediaRecorder || mediaRecorder.state === 'inactive') {
-      hideRecordingIndicator();
-      resolve(null);
-      return;
-    }
-    const mimeType = mediaRecorder.mimeType;
-    mediaRecorder.onstop = () => {
-      const blob = recordedChunks.length > 0 ? new Blob(recordedChunks, { type: mimeType }) : null;
-      recordedChunks = [];
-      mediaRecorder = null;
-      hideRecordingIndicator();
-      resolve(blob);
-    };
-    mediaRecorder.stop();
-  });
 }
 
 // ── Compression pipeline ──
@@ -7269,25 +6260,6 @@ async function compressVideo(blob, tier) {
 }
 
 // ── Upload pipeline ──
-
-async function uploadVideo(blob, docId, collection = 'sessions', tier = 'session') {
-  if (!blob || blob.size === 0 || !docId) return;
-  const tierConfig = VIDEO_TIERS[tier] || VIDEO_TIERS.session;
-  try {
-    const up = await uploadVideoToStorage(blob, `${collection}/${currentUser.email}/${docId}.webm`);
-    if (up) {
-      const update = { videoUrl: up.url, videoStoragePath: up.storagePath };
-      if (tierConfig.expireDays !== null) {
-        update.videoExpireAt = new Date(Date.now() + tierConfig.expireDays * 86400000).toISOString();
-      }
-      await db.collection(collection).doc(docId).update(update);
-    } else {
-      console.warn('[Motus] Video upload failed');
-    }
-  } catch(e) {
-    console.warn('[Motus] Video upload error:', e);
-  }
-}
 
 // ── Video modal ──
 
@@ -7421,7 +6393,6 @@ function buildChartConfig(data, { type, color, fillColor }) {
 
 async function showProgressScreen() {
   setPatientNav(1);
-  if (mpCamera) { mpCamera.stop(); mpCamera = null; }
   showScreen('progressScreen');
   await renderProgressScreen();
 }
@@ -8061,1084 +7032,6 @@ function closeInviteModal() {
    BOTTOM SHEET — Exercise detail
    ══════════════════════════════════════════════════════════════════════════ */
 
-/* ══════════════════════════════════════════════════════════════════════════
-   SECTION 17: ML ANGLE TRAINER
-   ══════════════════════════════════════════════════════════════════════════ */
-
-const _mlModels = new Map();           // jointKey-hand → { type, model }
-let   _mlTrainerCamera    = null;
-let   _mlTrainerFacingMode = 'environment';
-const _mlFilterStates     = {};        // One Euro filter state for ML trainer
-let   _mlCurrentLandmarks = null;
-let   _mlCurrentHand      = null;      // 'left' | 'right' | null — live camera detection
-let   _mlSelectedHand    = null;      // 'left' | 'right' | null — persistent manual selection
-let   _mlMpHands          = null;
-let   _mlFeatureExtractor = null;      // MobileNetV1 α=0.25
-let   _currentFrameFeatures = null;   // cached per-frame 256-dim visual vector
-let   _currentHandLabel   = null;      // 'left' | 'right' | null — set by each onResults
-
-let _mlRecording            = false;
-let _mlRecordFrameCount     = 0;
-let _mlRecordSampleCount    = 0;
-let _mlTotalSamples         = 0;
-let _mlRecordingId          = null;
-let _mlLastRecordingId      = null;
-let _mlLastRecordingCount   = 0;
-let _mlCaptureInFlight      = false;
-let _mlSamplesLoaded        = false;
-let _mlSamplesCache         = null;
-const ML_RECORD_FRAME_INTERVAL        = 5;
-const ML_RECORD_GRID_REFRESH_INTERVAL = 10;
-
-// ── loadMLModels (called at login, background) ─────────────────────────────
-async function loadMLModels() {
-  if (!window.tf) return;
-  try {
-    const [snap] = await Promise.all([
-      db.collection('mlModels').get(),
-      loadMLFeatureExtractor(),
-    ]);
-    for (const doc of snap.docs) {
-      const data          = doc.data();
-      const type          = data.type || 'landmarks';
-      const model         = await window.tf.models.modelFromJSON(JSON.parse(data.topology));
-      const weightTensors = data.weights.map(w => window.tf.tensor(w));
-      model.setWeights(weightTensors);
-      weightTensors.forEach(t => t.dispose());
-      _mlModels.set(doc.id, { type, model });
-    }
-  } catch (e) {
-    console.error('loadMLModels:', e);
-  }
-}
-
-async function loadMLFeatureExtractor() {
-  if (!window.mobilenet) return;
-  try {
-    _mlFeatureExtractor = await window.mobilenet.load({ version: 1, alpha: 0.25 });
-  } catch (e) {
-    console.error('loadMLFeatureExtractor:', e);
-  }
-}
-
-async function extractVisualFeatures(canvas, landmarks) {
-  if (!_mlFeatureExtractor || !canvas || !landmarks) return null;
-  try {
-    const xs  = landmarks.map(l => l.x), ys = landmarks.map(l => l.y);
-    const pad = 0.12;
-    const x0  = Math.max(0, Math.min(...xs) - pad);
-    const y0  = Math.max(0, Math.min(...ys) - pad);
-    const x1  = Math.min(1, Math.max(...xs) + pad);
-    const y1  = Math.min(1, Math.max(...ys) + pad);
-    const cw  = canvas.width, ch = canvas.height;
-
-    const crop = document.createElement('canvas');
-    crop.width = crop.height = 224;
-    crop.getContext('2d').drawImage(
-      canvas,
-      x0 * cw, y0 * ch, (x1 - x0) * cw, (y1 - y0) * ch,
-      0, 0, 224, 224
-    );
-
-    const tensor = _mlFeatureExtractor.infer(crop, true);
-    const result = Array.from(tensor.dataSync());
-    tensor.dispose();
-    return result;
-  } catch (e) {
-    console.error('extractVisualFeatures:', e);
-    return null;
-  }
-}
-
-// ── getTrainedAngle — used throughout app (Sections 9, 16) ────────────────
-function getTrainedAngle(jointKey, landmarks) {
-  if (!_currentHandLabel) return null;
-  const entry = _mlModels.get(`${jointKey}-${_currentHandLabel}`);
-  if (!entry) return null;
-  const flat = landmarks.map(lm => [lm.x, lm.y, lm.z || 0]).flat();
-
-  if (entry.type === 'hybrid') {
-    if (!_currentFrameFeatures) return null;
-    const imgT  = window.tf.tensor2d([_currentFrameFeatures]);
-    const lmT   = window.tf.tensor2d([flat]);
-    const pred  = entry.model.predict([imgT, lmT]);
-    const angle = Math.round(pred.dataSync()[0] * 180);
-    imgT.dispose(); lmT.dispose(); pred.dispose();
-    return Math.max(0, Math.min(180, angle));
-  }
-
-  const input = window.tf.tensor2d([flat]);
-  const pred  = entry.model.predict(input);
-  const angle = Math.round(pred.dataSync()[0] * 180);
-  input.dispose(); pred.dispose();
-  return Math.max(0, Math.min(180, angle));
-}
-
-// ── One Euro Filter for ML trainer landmarks ───────────────────────────────
-function mlOneEuroFilter(id, rawValue, timestamp) {
-  if (!_mlFilterStates[id]) {
-    _mlFilterStates[id] = { prevValue: rawValue, prevDeriv: 0, prevTime: timestamp };
-    return rawValue;
-  }
-  const state  = _mlFilterStates[id];
-  const dt     = (timestamp - state.prevTime) || (1 / 60);
-  const alphaD = calibAlphaFor(1.0, dt);
-  const deriv  = alphaD * ((rawValue - state.prevValue) / dt) + (1 - alphaD) * state.prevDeriv;
-  const cutoff = 1.0 + 0.1 * Math.abs(deriv);
-  const alpha  = calibAlphaFor(cutoff, dt);
-  const value  = alpha * rawValue + (1 - alpha) * state.prevValue;
-  state.prevValue = value;
-  state.prevDeriv = deriv;
-  state.prevTime  = timestamp;
-  return value;
-}
-
-// ── startMLTrainer ─────────────────────────────────────────────────────────
-async function startMLTrainer() {
-  if (!ANGLE_TRACKING_ENABLED) return;
-  _mlTrainerFacingMode = 'environment';
-  Object.keys(_mlFilterStates).forEach(k => delete _mlFilterStates[k]);
-  _mlCurrentLandmarks = null;
-
-  showScreen('mlTrainerScreen');
-
-  const select = document.getElementById('mlJointSelect');
-  if (select) {
-    select.innerHTML = SWEEP_JOINTS
-      .map(j => `<option value="${j.key}">${j.finger} ${j.joint.toUpperCase()}</option>`)
-      .join('');
-  }
-
-  const slider   = document.getElementById('mlAngleSlider');
-  const sliderEl = document.getElementById('mlSliderAngle');
-  if (slider)   slider.value = 90;
-  if (sliderEl) sliderEl.textContent = '90°';
-
-  const notesEl = document.getElementById('mlSessionNotes');
-  if (notesEl) notesEl.value = localStorage.getItem('ml_session_notes') || '';
-
-  await Promise.all([mlRefreshSampleCounts(), mlRefreshModelsList()]);
-
-  if (_mlTrainerCamera) return;
-
-  const hands = new window.Hands({
-    locateFile: file => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`,
-  });
-  hands.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.85, minTrackingConfidence: 0.75 });
-  hands.onResults(mlOnResults);
-  _mlMpHands = hands;
-
-  mlStartCamera();
-}
-
-// ── mlStartCamera ──────────────────────────────────────────────────────────
-function mlStartCamera() {
-  const video      = document.getElementById('mlVideo');
-  const overlay    = document.getElementById('mlOverlay');
-  const overlayMsg = document.getElementById('mlOverlayMsg');
-
-  if (isMobile()) {
-    const mirror = _mlTrainerFacingMode === 'user' ? 'scaleX(-1)' : 'none';
-    if (video) video.style.transform = mirror;
-    const canvas = document.getElementById('mlCanvas');
-    if (canvas) canvas.style.transform = mirror;
-  }
-
-  if (overlayMsg) overlayMsg.textContent = 'REQUESTING CAMERA...';
-
-  if (isMobile()) {
-    let active = true;
-    _mlTrainerCamera = { stop: () => { active = false; } };
-
-    navigator.mediaDevices.getUserMedia({
-      video: { facingMode: _mlTrainerFacingMode, width: { ideal: 1280 }, height: { ideal: 720 } },
-      audio: false,
-    }).then(stream => {
-      video.srcObject = stream;
-      const offCanvas = document.createElement('canvas');
-      const offCtx    = offCanvas.getContext('2d');
-
-      const processFrame = async () => {
-        if (!active) return;
-        if (video.readyState >= 2) {
-          const maxW = 1280, maxH = 720;
-          const scale = Math.min(maxW / video.videoWidth, maxH / video.videoHeight, 1);
-          offCanvas.width  = Math.round(video.videoWidth  * scale);
-          offCanvas.height = Math.round(video.videoHeight * scale);
-          offCtx.drawImage(video, 0, 0, offCanvas.width, offCanvas.height);
-          try { await _mlMpHands.send({ image: offCanvas }); } catch(e) {}
-        }
-        if (active) requestAnimationFrame(processFrame);
-      };
-
-      video.onloadedmetadata = () => {
-        video.play();
-        if (overlay) overlay.classList.add('hidden');
-        video.classList.add('ready');
-        processFrame();
-      };
-
-      _mlTrainerCamera = {
-        stop: () => {
-          active = false;
-          stream.getTracks().forEach(t => t.stop());
-          video.srcObject = null;
-          video.classList.remove('ready');
-        }
-      };
-    }).catch(err => {
-      if (overlay)    overlay.classList.remove('hidden');
-      if (overlayMsg) overlayMsg.textContent = 'CAMERA ACCESS DENIED';
-      console.error(err);
-    });
-  } else {
-    let active = true;
-    _mlTrainerCamera = { stop: () => { active = false; } };
-
-    navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: _mlTrainerFacingMode }, width: { ideal: 1280 }, height: { ideal: 720 } },
-      audio: false,
-    }).then(stream => {
-      video.srcObject = stream;
-
-      const processFrame = async () => {
-        if (!active) return;
-        if (video.readyState >= 2) {
-          try { await _mlMpHands.send({ image: video }); } catch(e) {}
-        }
-        if (active) requestAnimationFrame(processFrame);
-      };
-
-      video.onloadedmetadata = () => {
-        video.play();
-        if (overlay) overlay.classList.add('hidden');
-        video.classList.add('ready');
-        processFrame();
-      };
-
-      _mlTrainerCamera = {
-        stop: () => {
-          active = false;
-          stream.getTracks().forEach(t => t.stop());
-          video.srcObject = null;
-          video.classList.remove('ready');
-        }
-      };
-    }).catch(err => {
-      if (overlay)    overlay.classList.remove('hidden');
-      if (overlayMsg) overlayMsg.textContent = 'CAMERA ACCESS DENIED';
-      console.error(err);
-    });
-  }
-}
-
-// ── mlOnResults ────────────────────────────────────────────────────────────
-function mlOnResults(results) {
-  const canvas   = document.getElementById('mlCanvas');
-  const trackDot = document.getElementById('mlTrackDot');
-  if (!canvas) return;
-
-  const ctx  = canvas.getContext('2d');
-  const srcW = results.image.width, srcH = results.image.height;
-  const size = Math.min(srcW, srcH);
-  const cropX = (srcW - size) / 2, cropY = (srcH - size) / 2;
-  canvas.width = size; canvas.height = size;
-  ctx.drawImage(results.image, cropX, cropY, size, size, 0, 0, size, size);
-
-  const liveEl = document.getElementById('mlLiveAngle');
-
-  const handEl = document.getElementById('mlHandLabel');
-
-  if (!results.multiHandLandmarks || results.multiHandLandmarks.length === 0 || !sweepIsRealHand(results.multiHandLandmarks[0])) {
-    _mlCurrentLandmarks = null;
-    _mlCurrentHand      = null;
-    _currentHandLabel   = null;
-    _mlRecordFrameCount = 0;
-    if (trackDot) trackDot.classList.remove('active');
-    if (liveEl)   liveEl.textContent = '—';
-    if (handEl)   handEl.textContent = '—';
-    return;
-  }
-
-  const rawHand = (results.multiHandedness?.[0]?.label || '').toLowerCase();
-  const hand = rawHand === 'left' ? 'right' : rawHand === 'right' ? 'left' : null;
-  if (hand !== _mlCurrentHand) {
-    _mlCurrentHand  = hand;
-    _currentHandLabel = hand;
-    if (hand) mlSetHand(hand);
-  }
-  if (handEl) handEl.textContent = hand ? hand.charAt(0).toUpperCase() + hand.slice(1) : '—';
-
-  const t   = performance.now() / 1000;
-  const raw = results.multiHandLandmarks[0];
-  const landmarks = raw.map((lm, i) => ({
-    ...lm,
-    x: mlOneEuroFilter(`${i}-x`, lm.x, t),
-    y: mlOneEuroFilter(`${i}-y`, lm.y, t),
-    z: mlOneEuroFilter(`${i}-z`, lm.z || 0, t),
-  }));
-
-  _mlCurrentLandmarks = landmarks;
-  if (trackDot) trackDot.classList.add('active');
-  extractVisualFeatures(canvas, landmarks).then(f => { _currentFrameFeatures = f; });
-
-  const drawLm = landmarks.map(lm => ({
-    ...lm,
-    x: (lm.x * srcW - cropX) / size,
-    y: (lm.y * srcH - cropY) / size,
-  }));
-  calibDrawLandmarks(ctx, drawLm);
-
-  const select = document.getElementById('mlJointSelect');
-  if (!select || !liveEl) return;
-  const jDef  = SWEEP_JOINTS.find(j => j.key === select.value);
-  if (!jDef) return;
-
-  const trained = getTrainedAngle(select.value, landmarks);
-  const angle   = trained !== null
-    ? trained
-    : Math.round(getJointAngle(landmarks, [jDef.def.a, jDef.def.b, jDef.def.c]));
-
-  liveEl.textContent  = angle + '°';
-  liveEl.style.color  = trained !== null ? 'var(--green)' : '';
-
-  if (_mlRecording && _mlCurrentLandmarks) {
-    _mlRecordFrameCount++;
-    if (_mlRecordFrameCount >= ML_RECORD_FRAME_INTERVAL) {
-      _mlRecordFrameCount = 0;
-      mlAutoCapture();
-    }
-  }
-}
-
-
-// ── mlSaveNotes ────────────────────────────────────────────────────────────
-function mlSaveNotes() {
-  const el = document.getElementById('mlSessionNotes');
-  if (el) localStorage.setItem('ml_session_notes', el.value);
-}
-
-// ── mlOnJointChange ────────────────────────────────────────────────────────
-async function mlOnJointChange() {
-  const undoBar = document.getElementById('mlUndoBar');
-  if (undoBar) undoBar.style.display = 'none';
-  _mlLastRecordingId = null;
-  _mlSamplesLoaded   = false;
-  _mlSamplesCache    = null;
-  const samplesBody    = document.getElementById('mlSamplesBody');
-  const samplesChevron = document.getElementById('mlSamplesChevron');
-  if (samplesBody)    samplesBody.style.display    = 'none';
-  if (samplesChevron) samplesChevron.textContent   = '▸';
-  const select = document.getElementById('mlJointSelect');
-  if (select) await mlRefreshSampleCounts(select.value);
-}
-
-// ── mlOnSlider ─────────────────────────────────────────────────────────────
-function mlOnSlider(value) {
-  const el = document.getElementById('mlSliderAngle');
-  if (el) el.textContent = value + '°';
-}
-
-function mlAngleBucket(angle) {
-  if (angle < 0)    return 'hyp';
-  if (angle === 0)  return '0';
-  if (angle <= 30)  return '1';
-  if (angle <= 60)  return '31';
-  if (angle <= 90)  return '61';
-  if (angle <= 120) return '91';
-  if (angle <= 150) return '121';
-  return '151';
-}
-
-// ── mlAutoCapture — called every ML_RECORD_FRAME_INTERVAL frames during recording
-async function mlAutoCapture() {
-  if (!_mlRecording || !_mlCurrentLandmarks || !_mlSelectedHand) return;
-  if (_mlCaptureInFlight) return;
-  _mlCaptureInFlight = true;
-
-  const select = document.getElementById('mlJointSelect');
-  const slider = document.getElementById('mlAngleSlider');
-  if (!select || !slider) { _mlCaptureInFlight = false; return; }
-
-  const joint      = `${select.value}-${_mlSelectedHand}`;
-  const trueAngle  = parseInt(slider.value);
-  const lmSnapshot = _mlCurrentLandmarks.slice();
-  const landmarks  = lmSnapshot.flatMap(lm => [lm.x, lm.y, lm.z || 0]);
-  const notes      = document.getElementById('mlSessionNotes')?.value?.trim() || '';
-  const sample     = {
-    landmarks, trueAngle,
-    recordedAt:  new Date().toISOString(),
-    recordedBy:  currentUser?.email || '',
-    recordingId: _mlRecordingId,
-    notes,
-    ...(_currentFrameFeatures ? { imageFeatures: _currentFrameFeatures } : {}),
-  };
-
-  const countEl = document.getElementById('mlRecordCount');
-
-  try {
-    const chunkIdx  = Math.floor(_mlTotalSamples / 50);
-    const chunkId   = `${joint}_chunk_${chunkIdx}`;
-    const bucketKey = `histogram.b${Math.min(17, Math.floor(trueAngle / 10))}`;
-    const orient    = mlClassifyOrientation(lmSnapshot);
-    const gridKey   = `grid_${orient}_${mlAngleBucket(trueAngle)}`;
-
-    const batch = db.batch();
-    batch.set(
-      db.collection('trainingChunks').doc(chunkId),
-      { joint, chunk: chunkIdx, samples: firebase.firestore.FieldValue.arrayUnion(sample) },
-      { merge: true }
-    );
-    batch.set(
-      db.collection('trainingMeta').doc(joint),
-      { joint, totalSamples: firebase.firestore.FieldValue.increment(1), [bucketKey]: firebase.firestore.FieldValue.increment(1), [gridKey]: firebase.firestore.FieldValue.increment(1) },
-      { merge: true }
-    );
-    await batch.commit();
-
-    _mlTotalSamples++;
-    _mlRecordSampleCount++;
-    if (countEl) countEl.textContent = _mlRecordSampleCount;
-
-    if (_mlRecordSampleCount % ML_RECORD_GRID_REFRESH_INTERVAL === 0) {
-      mlRefreshSampleCounts();
-    }
-  } catch (e) {
-    console.error('mlAutoCapture:', e);
-    if (countEl) countEl.textContent = 'err';
-  } finally {
-    _mlCaptureInFlight = false;
-  }
-}
-
-// ── mlStartRecording / mlStopRecording ─────────────────────────────────────
-async function mlStartRecording() {
-  if (_mlRecording || !_mlSelectedHand) return;
-  const select    = document.getElementById('mlJointSelect');
-  const slider    = document.getElementById('mlAngleSlider');
-  const startBtn  = document.getElementById('mlRecordStartBtn');
-  const stopBtn   = document.getElementById('mlRecordStopBtn');
-  const countEl   = document.getElementById('mlRecordCount');
-  const indicator = document.getElementById('mlRecordingIndicator');
-  const undoBar   = document.getElementById('mlUndoBar');
-
-  if (select) {
-    const joint = `${select.value}-${_mlSelectedHand}`;
-    const meta  = await db.collection('trainingMeta').doc(joint).get();
-    _mlTotalSamples = meta.exists ? (meta.data().totalSamples || 0) : 0;
-  }
-
-  _mlRecording         = true;
-  _mlRecordFrameCount  = 0;
-  _mlRecordSampleCount = 0;
-  _mlRecordingId       = Date.now().toString();
-
-  if (slider)    slider.disabled        = true;
-  if (startBtn)  startBtn.style.display = 'none';
-  if (stopBtn)   stopBtn.style.display  = '';
-  if (countEl)   countEl.textContent    = '0';
-  if (indicator) indicator.style.display = '';
-  if (undoBar)   undoBar.style.display   = 'none';
-  document.querySelector('.ml-capture-panel')?.classList.add('ml-recording');
-}
-
-function mlStopRecording() {
-  if (!_mlRecording) return;
-  const slider    = document.getElementById('mlAngleSlider');
-  const startBtn  = document.getElementById('mlRecordStartBtn');
-  const stopBtn   = document.getElementById('mlRecordStopBtn');
-  const indicator = document.getElementById('mlRecordingIndicator');
-  const undoBar   = document.getElementById('mlUndoBar');
-  const undoLabel = document.getElementById('mlUndoLabel');
-
-  _mlLastRecordingId    = _mlRecordingId;
-  _mlLastRecordingCount = _mlRecordSampleCount;
-  _mlRecording          = false;
-  _mlRecordFrameCount   = 0;
-  _mlRecordingId        = null;
-
-  if (slider)   { slider.value = 90; slider.disabled = false; mlOnSlider(90); }
-  if (startBtn) startBtn.style.display = '';
-  if (stopBtn)   stopBtn.style.display  = 'none';
-  if (indicator) indicator.style.display = 'none';
-  document.querySelector('.ml-capture-panel')?.classList.remove('ml-recording');
-
-  if (undoBar && _mlLastRecordingCount > 0) {
-    if (undoLabel) undoLabel.textContent = `Discard last recording (${_mlLastRecordingCount} samples)`;
-    undoBar.style.display = '';
-  }
-
-  mlRefreshSampleCounts();
-}
-
-// ── mlUndoLastRecording ────────────────────────────────────────────────────
-async function mlUndoLastRecording() {
-  if (!_mlLastRecordingId || !_mlSelectedHand) return;
-  const select  = document.getElementById('mlJointSelect');
-  const undoBtn = document.getElementById('mlUndoBtn');
-  const undoBar = document.getElementById('mlUndoBar');
-  if (!select || !undoBtn) return;
-
-  const joint = `${select.value}-${_mlSelectedHand}`;
-  undoBtn.disabled    = true;
-  undoBtn.textContent = 'Removing...';
-
-  try {
-    const snap  = await db.collection('trainingChunks').where('joint', '==', joint).get();
-    const batch = db.batch();
-    const rid   = _mlLastRecordingId;
-
-    for (const doc of snap.docs) {
-      const kept = (doc.data().samples || []).filter(s => s.recordingId !== rid);
-      if (kept.length !== (doc.data().samples || []).length) {
-        batch.update(doc.ref, { samples: kept });
-      }
-    }
-    await batch.commit();
-
-    const remaining = snap.docs.flatMap(d => (d.data().samples || []).filter(s => s.recordingId !== rid));
-    const newMeta   = { joint, totalSamples: remaining.length };
-    for (const s of remaining) {
-      const bk = `histogram.b${Math.min(17, Math.floor(s.trueAngle / 10))}`;
-      newMeta[bk] = (newMeta[bk] || 0) + 1;
-      const lm     = s.landmarks;
-      const lmObjs = Array.isArray(lm[0])
-        ? lm.map(([x, y, z]) => ({ x, y, z }))
-        : Array.from({ length: lm.length / 3 }, (_, i) => ({ x: lm[i*3], y: lm[i*3+1], z: lm[i*3+2] }));
-      const orient = mlClassifyOrientation(lmObjs);
-      const gk = `grid_${orient}_${mlAngleBucket(s.trueAngle)}`;
-      newMeta[gk] = (newMeta[gk] || 0) + 1;
-    }
-    await db.collection('trainingMeta').doc(joint).set(newMeta);
-
-    _mlLastRecordingId    = null;
-    _mlLastRecordingCount = 0;
-    undoBtn.textContent = 'Removed!';
-    mlRefreshSampleCounts();
-    setTimeout(() => { if (undoBar) undoBar.style.display = 'none'; }, 900);
-  } catch (e) {
-    console.error('mlUndoLastRecording:', e);
-    undoBtn.disabled    = false;
-    undoBtn.textContent = 'Discard';
-  }
-}
-
-// ── mlClearJoint ───────────────────────────────────────────────────────────
-async function mlClearJoint() {
-  const select  = document.getElementById('mlJointSelect');
-  const clearBtn = document.querySelector('.ml-clear-btn');
-  if (!select) return;
-
-  if (!_mlSelectedHand) { showNotice('Select LEFT or RIGHT before clearing.'); return; }
-  const hand = _mlSelectedHand;
-
-  const joint = `${select.value}-${hand}`;
-  if (clearBtn) { clearBtn.disabled = true; clearBtn.textContent = 'Clearing...'; }
-
-  try {
-    const snap  = await db.collection('trainingChunks').where('joint', '==', joint).get();
-    const batch = db.batch();
-    snap.docs.forEach(d => batch.delete(d.ref));
-    batch.delete(db.collection('trainingMeta').doc(joint));
-    await batch.commit();
-
-    _mlLastRecordingId    = null;
-    _mlLastRecordingCount = 0;
-    const undoBar = document.getElementById('mlUndoBar');
-    if (undoBar) undoBar.style.display = 'none';
-    if (clearBtn) clearBtn.textContent = 'Cleared!';
-    setTimeout(() => { if (clearBtn) { clearBtn.disabled = false; clearBtn.textContent = 'Clear all samples for this joint'; } }, 1200);
-    mlRefreshSampleCounts();
-  } catch (e) {
-    console.error('mlClearJoint:', e);
-    if (clearBtn) { clearBtn.disabled = false; clearBtn.textContent = 'Clear all samples for this joint'; }
-  }
-}
-
-// ── trainMLModel ───────────────────────────────────────────────────────────
-async function trainMLModel() {
-  if (!window.tf || !_mlSelectedHand) return;
-  const select       = document.getElementById('mlJointSelect');
-  const trainBtn     = document.getElementById('mlTrainBtn');
-  const statusEl     = document.getElementById('mlTrainStatus');
-  const progressWrap = document.getElementById('mlProgressWrap');
-  const progressBar  = document.getElementById('mlProgressBar');
-  if (!select || !trainBtn || !statusEl) return;
-
-  const joint = `${select.value}-${_mlSelectedHand}`;
-  trainBtn.disabled    = true;
-  trainBtn.textContent = 'Loading samples...';
-  if (statusEl)      statusEl.textContent  = '';
-  if (progressWrap)  progressWrap.style.display = 'block';
-  if (progressBar)   progressBar.style.width    = '0%';
-
-  try {
-    const snap    = await db.collection('trainingChunks').where('joint', '==', joint).get();
-    const samples = snap.docs.flatMap(d => d.data().samples);
-
-    if (samples.length === 0) {
-      statusEl.textContent = 'No samples found.';
-      trainBtn.disabled = false; trainBtn.textContent = 'Train Model';
-      return;
-    }
-
-    const hybridSamples = samples.filter(s => Array.isArray(s.imageFeatures) && s.imageFeatures.length === 256);
-    const useHybrid     = hybridSamples.length >= 10;
-
-    statusEl.textContent = useHybrid
-      ? `Training hybrid model on ${hybridSamples.length} samples...`
-      : `Training on ${samples.length} samples...${hybridSamples.length > 0 ? ` (${hybridSamples.length} have visual features — need 10 for hybrid)` : ''}`;
-
-    const epochs = 100;
-    let model, mae;
-
-    if (useHybrid) {
-      const imgXs = window.tf.tensor2d(hybridSamples.map(s => s.imageFeatures));
-      const lmXs  = window.tf.tensor2d(hybridSamples.map(s => s.landmarks.flat()));
-      const ys    = window.tf.tensor2d(hybridSamples.map(s => [s.trueAngle / 180]));
-
-      const imgInput = window.tf.input({ shape: [256] });
-      const lmInput  = window.tf.input({ shape: [63] });
-      const merged   = window.tf.layers.concatenate().apply([imgInput, lmInput]);
-      const d1       = window.tf.layers.dense({ units: 128, activation: 'relu' }).apply(merged);
-      const d2       = window.tf.layers.dense({ units: 64,  activation: 'relu' }).apply(d1);
-      const out      = window.tf.layers.dense({ units: 1 }).apply(d2);
-      model          = window.tf.model({ inputs: [imgInput, lmInput], outputs: out });
-      model.compile({ optimizer: window.tf.train.adam(0.001), loss: 'meanSquaredError' });
-
-      await model.fit([imgXs, lmXs], ys, {
-        epochs,
-        validationSplit: 0.1,
-        callbacks: { onEpochEnd: (epoch) => {
-          if (progressBar) progressBar.style.width = `${Math.round((epoch + 1) / epochs * 100)}%`;
-        }},
-      });
-
-      const pred       = model.predict([imgXs, lmXs]);
-      const predAngles = Array.from(pred.dataSync()).map(v => v * 180);
-      mae              = predAngles.reduce((s, v, i) => s + Math.abs(v - hybridSamples[i].trueAngle), 0) / predAngles.length;
-      pred.dispose();
-
-      const weights = model.getWeights().map(w => Array.from(w.dataSync()));
-      await db.collection('mlModels').doc(joint).set({
-        type:        'hybrid',
-        topology:    JSON.stringify(model.toJSON()),
-        weights,
-        sampleCount: hybridSamples.length,
-        trainedAt:   new Date().toISOString(),
-        mae:         parseFloat(mae.toFixed(2)),
-      });
-
-      _mlModels.set(joint, { type: 'hybrid', model });
-      imgXs.dispose(); lmXs.dispose(); ys.dispose();
-    } else {
-      const xs = window.tf.tensor2d(samples.map(s => s.landmarks.flat()));
-      const ys = window.tf.tensor2d(samples.map(s => [s.trueAngle / 180]));
-
-      model = window.tf.sequential({ layers: [
-        window.tf.layers.dense({ inputShape: [63], units: 64, activation: 'relu' }),
-        window.tf.layers.dense({ units: 32, activation: 'relu' }),
-        window.tf.layers.dense({ units: 1 }),
-      ]});
-      model.compile({ optimizer: window.tf.train.adam(0.001), loss: 'meanSquaredError' });
-
-      await model.fit(xs, ys, {
-        epochs,
-        validationSplit: samples.length >= 10 ? 0.1 : 0,
-        callbacks: { onEpochEnd: (epoch) => {
-          if (progressBar) progressBar.style.width = `${Math.round((epoch + 1) / epochs * 100)}%`;
-        }},
-      });
-
-      const pred       = model.predict(xs);
-      const predAngles = Array.from(pred.dataSync()).map(v => v * 180);
-      mae              = predAngles.reduce((s, v, i) => s + Math.abs(v - samples[i].trueAngle), 0) / predAngles.length;
-      pred.dispose();
-
-      const weights = model.getWeights().map(w => Array.from(w.dataSync()));
-      await db.collection('mlModels').doc(joint).set({
-        topology:    JSON.stringify(model.toJSON()),
-        weights,
-        sampleCount: samples.length,
-        trainedAt:   new Date().toISOString(),
-        mae:         parseFloat(mae.toFixed(2)),
-      });
-
-      _mlModels.set(joint, { type: 'landmarks', model });
-      xs.dispose(); ys.dispose();
-    }
-
-    statusEl.textContent = `Done — avg error: ${mae.toFixed(1)}°`;
-    trainBtn.textContent = 'Train Again';
-    trainBtn.disabled    = false;
-    await mlRefreshModelsList();
-  } catch (e) {
-    statusEl.textContent = 'Training failed.';
-    trainBtn.textContent = 'Train Model';
-    trainBtn.disabled    = false;
-    console.error(e);
-  }
-}
-
-// ── mlSetHand ──────────────────────────────────────────────────────────────
-function mlSetHand(hand) {
-  _mlSelectedHand  = hand;
-  _mlSamplesLoaded = false;
-  _mlSamplesCache  = null;
-  const samplesBody    = document.getElementById('mlSamplesBody');
-  const samplesChevron = document.getElementById('mlSamplesChevron');
-  if (samplesBody)    samplesBody.style.display    = 'none';
-  if (samplesChevron) samplesChevron.textContent   = '▸';
-  const leftBtn  = document.getElementById('mlHandBtnLeft');
-  const rightBtn = document.getElementById('mlHandBtnRight');
-  if (leftBtn)  leftBtn.classList.toggle('active',  hand === 'left');
-  if (rightBtn) rightBtn.classList.toggle('active', hand === 'right');
-  mlRefreshSampleCounts();
-}
-
-// ── mlRefreshSampleCounts ──────────────────────────────────────────────────
-async function mlRefreshSampleCounts(joint) {
-  const select   = document.getElementById('mlJointSelect');
-  const baseKey  = joint || (select ? select.value : null);
-  if (!baseKey || !_mlSelectedHand) return;
-  const j        = `${baseKey}-${_mlSelectedHand}`;
-  const countEl  = document.getElementById('mlSampleCount');
-  const trainBtn = document.getElementById('mlTrainBtn');
-
-  try {
-    const [meta, allMeta] = await Promise.all([
-      db.collection('trainingMeta').doc(j).get(),
-      db.collection('trainingMeta').get(),
-    ]);
-    const jointCount  = meta.exists ? meta.data().totalSamples : 0;
-    const grandTotal  = allMeta.docs.reduce((sum, d) => sum + (d.data().totalSamples || 0), 0);
-
-    if (countEl) countEl.textContent = `${jointCount} sample${jointCount !== 1 ? 's' : ''}`;
-    if (trainBtn) {
-      trainBtn.disabled    = jointCount < 100;
-      trainBtn.textContent = jointCount < 100 ? `Train Model (need ${100 - jointCount} more)` : 'Train Model';
-    }
-
-    const labelEl = document.getElementById('mlStatJointLabel');
-    const jCountEl = document.getElementById('mlStatJointCount');
-    const totalEl  = document.getElementById('mlStatTotal');
-    if (labelEl && select) {
-      const optText = select.options[select.selectedIndex]?.text || baseKey;
-      const handStr = _mlSelectedHand ? ` (${_mlSelectedHand})` : '';
-      labelEl.textContent = `Samples for ${optText}${handStr}`;
-    }
-    if (jCountEl) jCountEl.textContent = jointCount;
-    if (totalEl)  totalEl.textContent  = grandTotal;
-
-    const docData = meta.exists ? meta.data() : {};
-    const grid = {};
-    Object.keys(docData).forEach(k => { if (k.startsWith('grid_')) grid[k] = docData[k]; });
-    mlRenderGrid(grid);
-  } catch (e) {
-    console.error(e);
-  }
-}
-
-// ── mlClassifyOrientation / mlRenderGrid ───────────────────────────────────
-let _mlSuggestedAngle = null;
-
-function mlPalmNormal(landmarks) {
-  const w = landmarks[0], p1 = landmarks[5], p5 = landmarks[17];
-  const ax = p5.x - w.x, ay = p5.y - w.y, az = (p5.z || 0) - (w.z || 0);
-  const bx = p1.x - w.x, by = p1.y - w.y, bz = (p1.z || 0) - (w.z || 0);
-  const nx = ay * bz - az * by;
-  const ny = az * bx - ax * bz;
-  const nz = ax * by - ay * bx;
-  const mag = Math.sqrt(nx * nx + ny * ny + nz * nz);
-  return mag === 0 ? { nx: 0, ny: 0, nz: 0 } : { nx: nx / mag, ny: ny / mag, nz: nz / mag };
-}
-
-function mlClassifyOrientation(landmarks) {
-  const { nx, ny, nz } = mlPalmNormal(landmarks);
-  const ax = Math.abs(nx), ay = Math.abs(ny), az = Math.abs(nz);
-  if (az >= ax && az >= ay) return nz > 0 ? 'toward' : 'away';
-  if (ay >= ax && ay >= az) return ny < 0 ? 'up' : 'down';  // image y inverted
-  return nx > 0 ? 'right' : 'left';
-}
-
-function mlRenderGrid(grid) {
-  const gridEl  = document.getElementById('mlCoverageGrid');
-  const labelEl = document.getElementById('mlNextAngleLabel');
-  const useBtn  = document.getElementById('mlUseBtn');
-  if (!gridEl) return;
-
-  const ORIENTS = [
-    { key: 'toward', label: 'TOWARD' },
-    { key: 'away',   label: 'AWAY'   },
-    { key: 'up',     label: 'UP'     },
-    { key: 'down',   label: 'DOWN'   },
-    { key: 'left',   label: 'LEFT'   },
-    { key: 'right',  label: 'RIGHT'  },
-  ];
-  const BUCKETS = [
-    { key: 'hyp', label: '<0',      mid: -15 },
-    { key: '0',   label: '0',       mid: 0   },
-    { key: '1',   label: '1-30',    mid: 15  },
-    { key: '31',  label: '31-60',   mid: 45  },
-    { key: '61',  label: '61-90',   mid: 75  },
-    { key: '91',  label: '91-120',  mid: 105 },
-    { key: '121', label: '121-150', mid: 135 },
-    { key: '151', label: '151-180', mid: 165 },
-  ];
-
-  const cells     = ORIENTS.map(o => BUCKETS.map(b => grid[`grid_${o.key}_${b.key}`] || 0));
-  const allCounts = cells.flat();
-  const minCount  = Math.min(...allCounts);
-  const minFlat   = allCounts.indexOf(minCount);
-  const minOi     = Math.floor(minFlat / BUCKETS.length);
-  const minBi     = minFlat % BUCKETS.length;
-  _mlSuggestedAngle = BUCKETS[minBi].mid;
-
-  if (labelEl) labelEl.textContent = `Suggested: ${_mlSuggestedAngle}° (${ORIENTS[minOi].label})`;
-  if (useBtn)  useBtn.disabled = false;
-
-  gridEl.innerHTML = `
-    <div class="ml-grid-row ml-grid-header">
-      <div class="ml-grid-orient-label"></div>
-      ${BUCKETS.map(b => `<div class="ml-grid-col-label">${b.label}</div>`).join('')}
-    </div>
-    ${ORIENTS.map((o, oi) => `
-      <div class="ml-grid-row">
-        <div class="ml-grid-orient-label">${o.label}</div>
-        ${BUCKETS.map((b, bi) => {
-          const count  = cells[oi][bi];
-          const pct    = Math.min(100, Math.round(count / 30 * 100));
-          const isDone = count >= 30;
-          const isMin  = oi === minOi && bi === minBi;
-          const style  = isMin || isDone ? '' : `--pct:${pct}%`;
-          return `<div class="ml-grid-cell${isDone ? ' ml-grid-cell--done' : ''}${isMin ? ' ml-grid-cell--target' : ''}" style="${style}" title="${count}/30"></div>`;
-        }).join('')}
-      </div>
-    `).join('')}
-  `;
-}
-
-function mlUseSuggested() {
-  if (_mlSuggestedAngle === null) return;
-  const slider = document.getElementById('mlAngleSlider');
-  if (slider) { slider.value = _mlSuggestedAngle; mlOnSlider(_mlSuggestedAngle); }
-}
-
-// ── mlRefreshModelsList ────────────────────────────────────────────────────
-async function mlRefreshModelsList() {
-  const list = document.getElementById('mlModelsList');
-  if (!list) return;
-
-  try {
-    const snap = await db.collection('mlModels').get();
-    if (snap.empty) {
-      list.textContent = 'No models trained yet.';
-      return;
-    }
-    list.innerHTML = snap.docs.map(doc => {
-      const d = doc.data();
-      return `<div class="ml-model-row">
-        <span class="ml-model-joint">${doc.id}</span>
-        <span class="ml-model-meta">${d.sampleCount} samples — ${d.mae}° avg error</span>
-      </div>`;
-    }).join('');
-  } catch (e) {
-    list.textContent = 'Failed to load.';
-    console.error(e);
-  }
-}
-
-// ── mlFlipCamera ───────────────────────────────────────────────────────────
-function mlFlipCamera() {
-  _mlTrainerFacingMode = _mlTrainerFacingMode === 'environment' ? 'user' : 'environment';
-  if (_mlTrainerCamera) { _mlTrainerCamera.stop(); _mlTrainerCamera = null; }
-  Object.keys(_mlFilterStates).forEach(k => delete _mlFilterStates[k]);
-  mlStartCamera();
-}
-
-// ── mlToggleStats ──────────────────────────────────────────────────────────
-function mlToggleStats() {
-  const body    = document.getElementById('mlStatsBody');
-  const chevron = document.getElementById('mlStatsChevron');
-  const card    = document.getElementById('mlStatsCard');
-  if (!body) return;
-  const open = body.style.display === 'none';
-  body.style.display = open ? 'block' : 'none';
-  if (chevron) chevron.textContent = open ? '▾' : '▸';
-  if (open && card) setTimeout(() => card.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 20);
-}
-
-// ── mlToggleModels ─────────────────────────────────────────────────────────
-function mlToggleModels() {
-  const body    = document.getElementById('mlModelsBody');
-  const chevron = document.getElementById('mlModelsChevron');
-  const card    = document.getElementById('mlModelsCard');
-  if (!body) return;
-  const open = body.style.display === 'none';
-  body.style.display  = open ? 'block' : 'none';
-  if (chevron) chevron.textContent = open ? '▾' : '▸';
-  if (open && card) setTimeout(() => card.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 20);
-}
-
-// ── mlToggleSamples ────────────────────────────────────────────────────────
-async function mlToggleSamples() {
-  const body    = document.getElementById('mlSamplesBody');
-  const chevron = document.getElementById('mlSamplesChevron');
-  const card    = document.getElementById('mlSamplesCard');
-  if (!body) return;
-  const open = body.style.display === 'none';
-  body.style.display = open ? 'block' : 'none';
-  if (chevron) chevron.textContent = open ? '▾' : '▸';
-  if (open) {
-    if (!_mlSamplesLoaded) await mlLoadSamples();
-    if (card) setTimeout(() => card.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 20);
-  }
-}
-
-// ── mlLoadSamples ──────────────────────────────────────────────────────────
-async function mlLoadSamples() {
-  const select = document.getElementById('mlJointSelect');
-  const listEl = document.getElementById('mlSamplesList');
-  if (!select || !listEl || !_mlSelectedHand) return;
-
-  const joint = `${select.value}-${_mlSelectedHand}`;
-  listEl.innerHTML = '<div class="ml-samples-loading">Loading...</div>';
-
-  try {
-    const snap = await db.collection('trainingChunks').where('joint', '==', joint).get();
-    const all  = snap.docs.flatMap(d => d.data().samples || []);
-
-    _mlSamplesCache  = { joint, snap };
-    _mlSamplesLoaded = true;
-
-    mlRenderSamples(all);
-  } catch (e) {
-    console.error('mlLoadSamples:', e);
-    listEl.innerHTML = '<div class="ml-samples-loading">Failed to load.</div>';
-  }
-}
-
-// ── mlRenderSamples ────────────────────────────────────────────────────────
-function mlRenderSamples(samples) {
-  const listEl = document.getElementById('mlSamplesList');
-  if (!listEl) return;
-
-  if (!samples.length) {
-    listEl.innerHTML = '<div class="ml-samples-loading">No samples recorded yet.</div>';
-    return;
-  }
-
-  // Group by date, then by recordingId within each date
-  const byDate = {};
-  for (const s of samples) {
-    const date = (s.recordedAt || '').slice(0, 10) || 'Unknown';
-    if (!byDate[date]) byDate[date] = {};
-    const rid = s.recordingId || `__manual_${s.recordedAt}`;
-    if (!byDate[date][rid]) byDate[date][rid] = [];
-    byDate[date][rid].push(s);
-  }
-
-  const dates = Object.keys(byDate).sort((a, b) => b.localeCompare(a));
-
-  listEl.innerHTML = dates.map((date, di) => {
-    const sessions = byDate[date];
-    const rids     = Object.keys(sessions).sort((a, b) => {
-      const ta = sessions[a][0]?.recordedAt || '';
-      const tb = sessions[b][0]?.recordedAt || '';
-      return tb.localeCompare(ta);
-    });
-    const dateTotal = rids.reduce((n, r) => n + sessions[r].length, 0);
-    const bodyId    = `mlSamplesDate_${di}`;
-
-    const rows = rids.map(rid => {
-      const ss      = sessions[rid];
-      const time    = new Date(ss[0].recordedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-      const minAng  = Math.min(...ss.map(s => s.trueAngle));
-      const maxAng  = Math.max(...ss.map(s => s.trueAngle));
-      const isManual = rid.startsWith('__manual_');
-      const deleteArg = isManual ? `null,'${ss[0].recordedAt}',this` : `'${rid}',null,this`;
-      const angleStr  = minAng === maxAng ? `${minAng}°` : `${minAng}°–${maxAng}°`;
-      return `<div class="ml-sample-session">
-        <span class="ml-sample-session-info">${time} — ${ss.length} sample${ss.length !== 1 ? 's' : ''} — ${angleStr}</span>
-        <button class="ml-sample-delete-btn" onclick="mlDeleteSession(${deleteArg})">Delete</button>
-      </div>`;
-    }).join('');
-
-    return `<div class="ml-samples-date-group">
-      <button class="ml-samples-date-hdr" onclick="this.nextElementSibling.style.display=this.nextElementSibling.style.display==='none'?'':'none';this.querySelector('.ml-samples-date-chevron').textContent=this.nextElementSibling.style.display===''?'▾':'▸'">
-        <span>${date} <span class="ml-samples-date-count">(${dateTotal})</span></span>
-        <span class="ml-samples-date-chevron">▸</span>
-      </button>
-      <div id="${bodyId}" class="ml-samples-date-body" style="display:none">${rows}</div>
-    </div>`;
-  }).join('');
-}
-
-// ── mlDeleteSession ────────────────────────────────────────────────────────
-async function mlDeleteSession(recordingId, fallbackRecordedAt, btn) {
-  const select = document.getElementById('mlJointSelect');
-  if (!select || !_mlSelectedHand || !_mlSamplesCache) return;
-
-  const joint = `${select.value}-${_mlSelectedHand}`;
-  if (btn) { btn.disabled = true; btn.textContent = 'Removing...'; }
-
-  try {
-    const { snap } = _mlSamplesCache;
-    const batch    = db.batch();
-
-    const filter = s => recordingId
-      ? s.recordingId !== recordingId
-      : s.recordedAt  !== fallbackRecordedAt;
-
-    for (const doc of snap.docs) {
-      const orig = doc.data().samples || [];
-      const kept = orig.filter(filter);
-      if (kept.length !== orig.length) batch.update(doc.ref, { samples: kept });
-    }
-    await batch.commit();
-
-    // Recalculate metadata from remaining samples
-    const remaining = snap.docs.flatMap(d => (d.data().samples || []).filter(filter));
-    const newMeta   = { joint, totalSamples: remaining.length };
-    for (const s of remaining) {
-      const bk = `histogram.b${Math.min(17, Math.floor(s.trueAngle / 10))}`;
-      newMeta[bk] = (newMeta[bk] || 0) + 1;
-      const lm     = s.landmarks;
-      const lmObjs = Array.isArray(lm[0])
-        ? lm.map(([x, y, z]) => ({ x, y, z }))
-        : Array.from({ length: lm.length / 3 }, (_, i) => ({ x: lm[i*3], y: lm[i*3+1], z: lm[i*3+2] }));
-      const orient = mlClassifyOrientation(lmObjs);
-      const gk     = `grid_${orient}_${mlAngleBucket(s.trueAngle)}`;
-      newMeta[gk]  = (newMeta[gk] || 0) + 1;
-    }
-    await db.collection('trainingMeta').doc(joint).set(newMeta);
-
-    // Update local cache and re-render
-    _mlSamplesCache = { joint, snap: { docs: snap.docs.map(d => ({ ref: d.ref, data: () => ({ ...d.data(), samples: (d.data().samples || []).filter(filter) }) })) } };
-    mlRenderSamples(remaining);
-    mlRefreshSampleCounts();
-  } catch (e) {
-    console.error('mlDeleteSession:', e);
-    if (btn) { btn.disabled = false; btn.textContent = 'Delete'; }
-  }
-}
-
-// ── mlTrainerBack ──────────────────────────────────────────────────────────
-function mlTrainerBack() {
-  if (_mlRecording) mlStopRecording();
-  if (_mlTrainerCamera) { _mlTrainerCamera.stop(); _mlTrainerCamera = null; }
-  _mlMpHands = null;
-  _mlCurrentLandmarks = null;
-  const video = document.getElementById('mlVideo');
-  if (video?.srcObject) {
-    video.srcObject.getTracks().forEach(t => t.stop());
-    video.srcObject = null;
-    video.classList.remove('ready');
-  }
-  Object.keys(_mlFilterStates).forEach(k => delete _mlFilterStates[k]);
-  showScreen('therapistScreen');
-}
-
 // Pain is captured as a whole number 0-10 (D-1's four buckets stored only 0/2/5/8,
 // so "7-10" was one value and a 7 was indistinguishable from a 10).
 const PAIN_MAX = 10;
@@ -9504,15 +7397,12 @@ Object.assign(window, {
   // Navigation
   showScreen,
 
-  // Bottom sheet
-
   // Patient flows
   startScanSession, startSessionWithProtocol, startSessionByIndex, showPatientHome,
   showProgressScreen, openPatientMessaging, sendMessageFromPatient, toggleMsgSend,
   deleteMyAccount, downloadMyData, disconnectFromTherapist, disconnectPatient,
 
-  // Camera session
-  flipCamera, advanceSet, skipRest, completeSessionEarly, dismissSummary, dismissSummaryToNext, dismissSummaryToProgress,
+  dismissSummary, dismissSummaryToNext, dismissSummaryToProgress,
   openVideoModal, openSessionVideo, closeVideoModal, downloadSessionVideo,
 
   // Therapist panel
@@ -9521,14 +7411,10 @@ Object.assign(window, {
   toggleMessagePanel, closeMessagePanel, sendMessageFromTherapist, thMsgToggleSend, cnFormat, saveClinicalNotes,
   openReviewDialog, closeReviewDialog, reviewMarkDone, reviewMarkAll,
 
-  // ML Trainer
-  startMLTrainer, mlTrainerBack, mlFlipCamera, mlOnJointChange, mlOnSlider, mlUseSuggested, mlToggleModels, mlToggleStats, mlToggleSamples, mlSaveNotes,
-  trainMLModel, mlStartRecording, mlStopRecording, mlUndoLastRecording, mlClearJoint, mlSetHand, mlDeleteSession,
   backToPatientList, filterPatients, toggleTpSection, showRealPatient,
   deleteProtocol, editProtocol, assignProtocol,
   openAddProtocol, closeAddProtocol, apmSelectExercise, apmFilter, apmUseNewExercise, apmShowPicker, apmShowForm, apmStep, apmPickFrequency,
   showSavedModal, hideSavedModal, showNotice, confirmModal,
-  epAddCondition, epRemoveCondition, updateExerciseParamsUI,
 
   // Protocol Library
   openProtocolLibrary, closeProtocolLibrary, plFilter, plSelectExercise,
@@ -9548,8 +7434,6 @@ Object.assign(window, {
 
   // Progress screen
   toggleProgDay, expandSessionHistory, showSetNotes, closeSetNotesModal,
-
-  // Session history
 
   // Onboarding tutorial
   tutorialNext, tutorialBack, skipTutorial, finishTutorial, replayTutorial,

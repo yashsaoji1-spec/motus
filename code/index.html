@@ -384,87 +384,6 @@
 <!-- ═══════════════════════════════════════════════════════
      CAMERA SCREEN  (patient session)
 ═══════════════════════════════════════════════════════ -->
-<div id="cameraScreen" class="screen patient-scope">
-  <div class="cam-viewport">
-    <video id="patientVideo" autoplay playsinline muted aria-label="Camera preview"></video>
-    <canvas id="patientCanvas"></canvas>
-    <div id="calOverlay" class="cal-overlay" style="display:none;">
-      <svg class="cal-hand-guide" viewBox="0 0 200 280" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <path d="M100 20 C60 20 40 60 40 100 L40 180 C40 220 60 260 100 260 C140 260 160 220 160 180 L160 100 C160 60 140 20 100 20Z" stroke="rgba(255,255,255,0.25)" stroke-width="2" fill="none"/>
-        <line x1="70" y1="30" x2="70" y2="80" stroke="rgba(255,255,255,0.15)" stroke-width="1.5"/>
-        <line x1="90" y1="20" x2="90" y2="70" stroke="rgba(255,255,255,0.15)" stroke-width="1.5"/>
-        <line x1="110" y1="20" x2="110" y2="70" stroke="rgba(255,255,255,0.15)" stroke-width="1.5"/>
-        <line x1="130" y1="30" x2="130" y2="80" stroke="rgba(255,255,255,0.15)" stroke-width="1.5"/>
-      </svg>
-      <p class="cal-prompt">Position your hand in frame</p>
-      <p class="cal-hint" id="calHint" style="display:none;">Try moving your hand closer to the camera</p>
-    </div>
-    <div id="calError" class="cal-error" style="display:none;" aria-live="polite">
-      <p id="calErrorMsg">Camera unavailable — check permissions</p>
-      <button class="reset-btn" onclick="showScreen('patientScreen')">Go Back</button>
-    </div>
-    <button class="cam-hud-back" onclick="showScreen('patientScreen')">← Back</button>
-    <button id="flipCameraBtn" class="cam-flip-btn" onclick="flipCamera()" style="display:none;">
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="white" width="20" height="20"><path d="M20 5h-3.17L15 3H9L7.17 5H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm-5 11.5V14H9v2.5L5.5 13 9 9.5V12h6V9.5l3.5 3.5-3.5 3.5z"/></svg>
-    </button>
-    <div class="cam-hud-sets" id="setTracker"></div>
-    <div class="rep-overlay">
-      <div class="rep-count-row">
-        <span class="rep-number" id="repDisplay">0</span>
-        <span class="rep-target" id="repTargetDisplay">/ 10</span>
-      </div>
-    </div>
-    <div class="speed-warning" id="speedWarning">Slow down — control the movement</div>
-    <div id="recordingIndicator" class="recording-indicator" style="display:none;">
-      <span class="rec-dot"></span>
-      <span class="rec-label">REC</span>
-    </div>
-    <!-- TAM live display -->
-    <div id="tamDisplay" style="display:none; position:absolute; top:10px; right:10px; background:rgba(0,0,0,0.7); border:1px solid rgba(167,139,250,0.4); border-radius:10px; padding:6px 14px; z-index:10; pointer-events:none;">
-      <div style="font-size:0.6rem; color:#94a3b8; text-transform:uppercase; letter-spacing:1px;">TAM</div>
-      <div id="tamValue" style="font-size:1.4rem; font-weight:900; color:#a78bfa; font-family:'DM Mono',monospace;">0°</div>
-    </div>
-    <div id="congratsOverlay">
-      <h2>Great work!</h2>
-      <p>Set <strong id="currentSetDisplay">1</strong> of <strong id="totalSetsDisplay">3</strong> complete!</p>
-      <p class="congrats-reps-text"><strong id="targetDisplay">10</strong> reps completed</p>
-      <p id="allSetsComplete" class="congrats-all-sets">All sets complete for today!</p>
-      <p id="congratsRestLine" class="congrats-rest-line" style="display:none;">Resting — <strong id="congratsRestCount">30</strong>s left</p>
-      <p class="congrats-pain-prompt">How much pain are you in right now?</p>
-      <input type="range" min="1" max="10" value="5" id="painSliderCongrats" class="congrats-pain-slider" aria-label="Pain level 1 to 10" />
-      <p id="painValueCongrats" class="congrats-pain-value">5 / 10</p>
-      <button class="reset-btn" id="nextSetBtn" onclick="advanceSet()">Start Next Set</button>
-    </div>
-    <div id="restTimerOverlay" class="rest-timer-overlay" style="display:none;">
-      <p class="rest-timer-label">Rest Period</p>
-      <div id="restTimerCount" class="rest-timer-count">30</div>
-      <p class="rest-timer-sub">Next set starts automatically</p>
-      <div class="rest-timer-bar">
-        <div id="restTimerFill" class="rest-timer-fill"></div>
-      </div>
-      <button class="reset-btn rest-skip-btn" onclick="skipRest()">Skip Rest →</button>
-    </div>
-  </div>
-
-  <div class="cam-ctrl-card">
-    <div class="cam-ctrl-header">
-      <span class="cam-exercise-name" id="camExerciseName">Session</span>
-      <span class="cam-set-label" id="camSetLabel">Set 1 of 3</span>
-    </div>
-    <div id="mlStatusLine" class="cam-ml-status"></div>
-    <div id="repFeedback" class="cam-feedback"></div>
-    <div class="progress-bar-track">
-      <div class="progress-bar-fill" id="progressFill"></div>
-    </div>
-    <div class="cam-pain-strip">
-      <label class="cam-pain-label">Pain</label>
-      <input type="range" min="1" max="10" value="1" id="painSlider" aria-label="Pain level 1 to 10"
-             oninput="document.getElementById('painValue').textContent = this.value + ' / 10'" />
-      <span class="cam-pain-value" id="painValue">1 / 10</span>
-    </div>
-    <button class="cam-end-btn" onclick="completeSessionEarly()">End Session</button>
-  </div>
-</div>
 
 <!-- Manual Camera Screen (patient session without tracking) -->
 <div id="manualCamScreen" class="screen patient-scope mcam-screen">
@@ -713,151 +632,6 @@
 <!-- ═══════════════════════════════════════════════════════
      ML ANGLE TRAINER
 ═══════════════════════════════════════════════════════ -->
-<div id="mlTrainerScreen" class="screen therapist-scope">
-
-  <header class="sweep-header">
-    <button class="sweep-back-btn" onclick="mlTrainerBack()">← Back</button>
-    <span class="sweep-header-title">ML Angle Trainer</span>
-    <span class="sweep-header-spacer"></span>
-  </header>
-
-  <div class="calib-main">
-
-    <div class="calib-camera-col">
-      <div class="calib-camera-wrap sweep-camera-wrap" id="mlCameraWrap">
-        <div class="calib-scan-line"></div>
-        <video id="mlVideo" playsinline autoplay muted aria-label="Camera preview"></video>
-        <canvas id="mlCanvas"></canvas>
-        <div class="calib-overlay" id="mlOverlay">
-          <div class="calib-spinner"></div>
-          <div class="calib-overlay-text" id="mlOverlayMsg">LOADING MEDIAPIPE...</div>
-        </div>
-        <div class="sweep-track-dot" id="mlTrackDot"></div>
-        <button class="sweep-flip-btn" onclick="mlFlipCamera()">flip</button>
-      </div>
-    </div>
-
-    <div class="calib-right-col ml-right-col">
-
-      <!-- Joint selector -->
-      <div class="ml-joint-row">
-        <select id="mlJointSelect" class="ml-joint-select" onchange="mlOnJointChange()"></select>
-        <div class="ml-hand-toggle">
-          <button class="ml-hand-btn" id="mlHandBtnLeft"  onclick="mlSetHand('left')">LEFT</button>
-          <button class="ml-hand-btn" id="mlHandBtnRight" onclick="mlSetHand('right')">RIGHT</button>
-        </div>
-        <span class="ml-hand-label" id="mlHandLabel">—</span>
-      </div>
-
-      <!-- Session notes -->
-      <textarea id="mlSessionNotes" class="ml-notes" placeholder="Session notes (e.g. white male, 35, bedroom lighting)" maxlength="1000" oninput="mlSaveNotes()" rows="2"></textarea>
-
-
-      <!-- Angle comparison hero -->
-      <div class="ml-capture-panel">
-        <div class="ml-angle-block">
-          <div class="ml-angle-tag">MEDIAPIPE</div>
-          <div class="ml-angle-big" id="mlLiveAngle">—</div>
-        </div>
-        <div class="ml-vs">vs</div>
-        <div class="ml-angle-block ml-angle-block--true">
-          <div class="ml-angle-tag">GROUND TRUTH</div>
-          <div class="ml-angle-big ml-angle-big--true" id="mlSliderAngle">90°</div>
-        </div>
-        <div class="ml-slider-wrap">
-          <input type="range" min="-30" max="180" value="90" id="mlAngleSlider" class="ml-slider" aria-label="Joint angle in degrees" oninput="mlOnSlider(this.value)">
-          <div class="ml-slider-ticks">
-            <span>-30°</span><span>0°</span><span>45°</span><span>90°</span><span>135°</span><span>180°</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="ml-record-bar">
-        <button class="ml-record-start-btn" id="mlRecordStartBtn" onclick="mlStartRecording()">Start Recording</button>
-        <button class="ml-record-stop-btn"  id="mlRecordStopBtn"  onclick="mlStopRecording()" style="display:none">Stop Recording</button>
-        <div class="ml-record-status">
-          <span class="ml-rec-dot" id="mlRecordingIndicator" style="display:none"></span>
-          <span class="ml-rec-count-label">Captured</span>
-          <span class="ml-rec-count" id="mlRecordCount">0</span>
-        </div>
-      </div>
-
-      <div class="ml-undo-bar" id="mlUndoBar" style="display:none">
-        <span class="ml-undo-label" id="mlUndoLabel">Discard last recording</span>
-        <button class="ml-undo-btn" id="mlUndoBtn" onclick="mlUndoLastRecording()">Discard</button>
-      </div>
-
-      <div class="ml-clear-bar">
-        <button class="ml-clear-btn" onclick="mlClearJoint()">Clear all samples for this joint</button>
-      </div>
-
-      <!-- Coverage guidance -->
-      <div class="ml-coverage-card">
-        <div class="ml-coverage-header">
-          <span class="ml-coverage-title">ANGLE COVERAGE</span>
-          <div class="ml-coverage-next">
-            <span id="mlNextAngleLabel">Suggested: —</span>
-            <button class="ml-use-btn" id="mlUseBtn" onclick="mlUseSuggested()" disabled>Use</button>
-          </div>
-        </div>
-        <div class="ml-coverage-grid" id="mlCoverageGrid"></div>
-      </div>
-
-      <!-- Training -->
-      <div class="ml-train-card">
-        <button class="ml-train-btn" id="mlTrainBtn" onclick="trainMLModel()" disabled>Train Model</button>
-        <div class="ml-train-status" id="mlTrainStatus"></div>
-        <div class="ml-progress-wrap" id="mlProgressWrap" style="display:none">
-          <div class="ml-progress-bar" id="mlProgressBar"></div>
-        </div>
-      </div>
-
-      <!-- Sample stats -->
-      <div class="ml-stats-card" id="mlStatsCard">
-        <button class="ml-models-toggle" onclick="mlToggleStats()">
-          <span class="sweep-panel-title">SAMPLE COUNTS</span>
-          <span class="ml-models-chevron" id="mlStatsChevron">▸</span>
-        </button>
-        <div class="ml-stats-body" id="mlStatsBody" style="display:none">
-          <div class="ml-stat-row">
-            <span class="ml-stat-label" id="mlStatJointLabel">Samples for —</span>
-            <span class="ml-stat-val" id="mlStatJointCount">0</span>
-          </div>
-          <div class="ml-stat-row">
-            <span class="ml-stat-label">Total Samples</span>
-            <span class="ml-stat-val" id="mlStatTotal">0</span>
-          </div>
-        </div>
-      </div>
-
-      <!-- Trained models -->
-      <div class="ml-models-card" id="mlModelsCard">
-        <button class="ml-models-toggle" onclick="mlToggleModels()">
-          <span class="sweep-panel-title">TRAINED MODELS</span>
-          <span class="ml-models-chevron" id="mlModelsChevron">▸</span>
-        </button>
-        <div class="ml-models-body" id="mlModelsBody" style="display:none">
-          <div id="mlModelsList" class="ml-models-list">No models trained yet.</div>
-        </div>
-      </div>
-
-      <!-- Sample browser -->
-      <div class="ml-models-card" id="mlSamplesCard">
-        <button class="ml-models-toggle" onclick="mlToggleSamples()">
-          <span class="sweep-panel-title">SAMPLES</span>
-          <span class="ml-models-chevron" id="mlSamplesChevron">▸</span>
-        </button>
-        <div class="ml-models-body" id="mlSamplesBody" style="display:none">
-          <div id="mlSamplesList"></div>
-        </div>
-      </div>
-
-    </div>
-  </div>
-
-  <footer class="calib-footer">Motus ML Trainer — TensorFlow.js</footer>
-
-</div>
 
 <!-- ═══════════════════════════════════════════════════════
      SESSION SUMMARY OVERLAY
@@ -952,7 +726,6 @@
     <div class="sf-form" id="apmFormView">
       <input type="hidden" id="apmExName">
       <input type="hidden" id="exerciseType" value="">
-      <div id="exerciseParamsSection" class="ep-container"></div>
 
       <section class="sf-group">
         <h3>Each time</h3>
@@ -1170,13 +943,6 @@
   </div>
 </div>
 
-<!-- MediaPipe + TensorFlow: disabled while ANGLE_TRACKING_ENABLED = false (restore when re-enabling)
-<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.20.0/dist/tf.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/mobilenet@2.1.0/dist/mobilenet.min.js"></script>
--->
 
 <!-- DOMPurify: sanitizes clinical-notes rich text before save/render -->
 <script defer src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"
