@@ -4981,10 +4981,10 @@ async function getPatientSessions(patientEmail) {
 function makeCollapsible(id, title, bodyHTML, open) {
   return `
     <div class="tp-colsec${open ? '' : ' collapsed'}" id="tps-${id}">
-      <div class="tp-colsec-hdr" onclick="toggleTpSection('tps-${id}')">
+      <button type="button" class="tp-colsec-hdr" aria-expanded="${!!open}" onclick="toggleTpSection('tps-${id}')">
         <span class="tp-colsec-title">${title}</span>
-        <span class="tp-colsec-arrow">▾</span>
-      </div>
+        <span class="tp-colsec-arrow" aria-hidden="true">▾</span>
+      </button>
       <div class="tp-colsec-body">${bodyHTML}</div>
     </div>`;
 }
@@ -4992,8 +4992,9 @@ function makeCollapsible(id, title, bodyHTML, open) {
 function toggleTpSection(id) {
   const el = document.getElementById(id);
   if (!el) return;
-  el.classList.toggle('collapsed');
-  if (el.classList.contains('collapsed')) resetSessionHistoryCap(el);
+  const collapsed = el.classList.toggle('collapsed');
+  el.querySelector('.tp-colsec-hdr').setAttribute('aria-expanded', String(!collapsed));
+  if (collapsed) resetSessionHistoryCap(el);
   // Let Chart.js redraw if a chart section was just revealed
   window.dispatchEvent(new Event('resize'));
 }
