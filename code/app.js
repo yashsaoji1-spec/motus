@@ -4564,6 +4564,9 @@ async function assignProtocol() {
   if (isNaN(reps) || reps < 1) { showNotice('Please enter a valid rep count.'); return; }
   if (isNaN(sets) || sets < 1) { showNotice('Please enter a valid set count.'); return; }
 
+  const apmErrEl = document.getElementById('apmAssignError');
+  if (apmErrEl) apmErrEl.style.display = 'none';
+
   // Upload demo video if a new blob was recorded/selected
   const submitBtn = document.getElementById('apmSubmitBtn');
   const origSubmitText = submitBtn ? submitBtn.textContent : null;
@@ -4580,18 +4583,22 @@ async function assignProtocol() {
       demoVideoUrl = up ? up.url : null;
       demoStoragePath = up ? up.storagePath : null;
     }
-    if (demoVideoUrl) {
-      _demoThumbnailUrl = _getThumbnailUrl(demoVideoUrl);
-    } else {
-      console.warn('[Motus] Demo upload failed');
+    if (!demoVideoUrl) {
+      // Saving now would leave the patient without the video, and on an edit
+      // would also remove the one they already have. Keep the form open instead.
+      if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = origSubmitText; }
+      if (apmErrEl) {
+        apmErrEl.textContent = 'The demo video did not upload, so nothing was saved. Check your connection and save again, or remove the video.';
+        apmErrEl.style.display = 'block';
+      }
+      return;
     }
-    demoFromLibrary = !!demoVideoUrl && saveDemoToLibrary;
+    _demoThumbnailUrl = _getThumbnailUrl(demoVideoUrl);
+    demoFromLibrary = saveDemoToLibrary;
     if (submitBtn) submitBtn.disabled = false;
   }
 
-  // F-011: disable submit and clear any previous error before the Firestore write
-  const apmErrEl = document.getElementById('apmAssignError');
-  if (apmErrEl) apmErrEl.style.display = 'none';
+  // F-011: disable submit before the Firestore write
   if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = t('th.assignSaving'); }
 
   let saveOk = false;
