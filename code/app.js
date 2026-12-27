@@ -6183,6 +6183,8 @@ async function _apmLoadCustomExercises() {
             orig.dr = edited[id].dr ?? orig.dr;
             orig.ds = edited[id].ds ?? orig.ds;
             orig.df = edited[id].df ?? orig.df;
+            orig.perWeek = edited[id].perWeek ?? orig.perWeek;
+            orig.perDay = edited[id].perDay ?? orig.perDay;
             orig.desc = edited[id].desc ?? orig.desc;
             if (edited[id].name) exerciseLabels[id] = edited[id].name;
           }
@@ -6214,8 +6216,14 @@ async function loadTherapistLibrary() {
       await db.collection('therapistLibrary').doc(auth.currentUser.email).set(_plTherapistData, { merge: true });
     }
   } catch (e) {
-    _plTherapistData = { customExercises: [], hiddenIds: [], editedBuiltIns: [] };
+    // Never carry on with an empty library: saving writes the whole document,
+    // so the next save would erase the therapist's own exercises.
+    console.error('[Motus] library load failed:', e);
+    closeProtocolLibrary();
+    showNotice('The exercise library could not be opened. Check your connection and try again.');
+    return false;
   }
+  return true;
 }
 
 function buildProtocolLibrary() {
@@ -6223,6 +6231,7 @@ function buildProtocolLibrary() {
   const edited = {};
   (_plTherapistData.editedBuiltIns || []).forEach(e => { edited[e.id] = e; });
   const custom = (_plTherapistData.customExercises || []).map(e => ({ ...e, _isCustom: true }));
+  custom.forEach(e => { exerciseLabels[e.id] = e.name; });
 
   const builtInMap = {};
   PROTOCOL_CATALOG.forEach(e => { builtInMap[e.id] = { ...e }; });
@@ -6260,7 +6269,8 @@ function openProtocolLibrary() {
   if (hh) hh.classList.remove('open');
   const hl = document.getElementById('plHiddenList');
   if (hl) hl.style.display = 'none';
-  loadTherapistLibrary().then(() => {
+  loadTherapistLibrary().then(loaded => {
+    if (!loaded) return;
     buildProtocolLibrary();
     plRender();
   });
@@ -6400,7 +6410,7 @@ function plEnterCreateMode() {
   document.getElementById('plNewExDesc').value = '';
   document.getElementById('plNewExReps').value = 10;
   document.getElementById('plNewExSets').value = 3;
-  document.getElementById('plNewExFrequency').value = 'daily';
+  setFrequencyValue('plNewExPerWeek', 'plNewExPerDay', null);
   const cats = [...new Set(PROTOCOL_CATALOG.map(e => e.cat))];
   document.getElementById('plNewExCatSelect').innerHTML = cats.map(c => `<option value="${c}">${c}</option>`).join('');
   document.querySelectorAll('#plLibList .apm-lib-item').forEach(el => el.classList.remove('apm-lib-item--active'));
@@ -6432,12 +6442,14 @@ async function plSaveNewExercise() {
   }
   const dr = parseInt(document.getElementById('plNewExReps').value) || 10;
   const ds = parseInt(document.getElementById('plNewExSets').value) || 3;
-  const df = document.getElementById('plNewExFrequency').value || 'daily';
-  const entry = { id, name: rawName, cat, dr, ds, ...freqCounts, desc, createdAt: new Date().toISOString() };
+  const entry = { id, name: rawName, cat, dr, ds, ...readFrequencyValue('plNewExPerWeek', 'plNewExPerDay'), desc, createdAt: new Date().toISOString() };
 
   if (!_plTherapistData.customExercises) _plTherapistData.customExercises = [];
   _plTherapistData.customExercises.push(entry);
-  await _saveTherapistLibrary();
+  if (!await _saveTherapistLibrary()) {
+    _plTherapistData.customExercises.pop();   // or trying again would say the name is taken
+    return;
+  }
 
   exerciseLabels[id] = rawName;
   plExitCreateMode();
@@ -6459,10 +6471,7 @@ async function plSaveExercise() {
   if (entry._isCustom) {
     const idx = (_plTherapistData.customExercises || []).findIndex(e => e.id === _plSelectedId);
     if (idx >= 0) {
-      _plTherapistData.customExercises[idx].dr = dr;
-      _plTherapistData.customExercises[idx].ds = ds;
-      _plTherapistData.customExercises[idx].df = df;
-      _plTherapistData.customExercises[idx].desc = desc;
+      Object.assign(_plTherapistData.customExercises[idx], { dr, ds, ...freqCounts, desc });
     }
   } else {
     if (!_plTherapistData.editedBuiltIns) _plTherapistData.editedBuiltIns = [];
@@ -6474,16 +6483,13 @@ async function plSaveExercise() {
     const orig = PROTOCOL_CATALOG.find(e => e.id === _plSelectedId);
     existing.name = orig ? (exerciseLabels[_plSelectedId] || _plSelectedId) : _plSelectedId;
     existing.cat = orig ? orig.cat : entry.cat;
-    existing.dr = dr;
-    existing.ds = ds;
-    existing.df = df;
-    existing.desc = desc;
+    Object.assign(existing, { dr, ds, ...freqCounts, desc });
   }
 
-  await _saveTherapistLibrary();
+  if (!await _saveTherapistLibrary()) return;
   buildProtocolLibrary();
   plRender();
-  plSelectExercise(_plSelectedId);
+  showSavedModal();
 }
 
 async function plToggleHide() {
@@ -6530,10 +6536,16 @@ function plToggleHiddenSection() {
   if (list) list.style.display = _plHiddenOpen ? '' : 'none';
 }
 
+// Returns false, having told the therapist, when the change was not saved.
 async function _saveTherapistLibrary() {
   try {
     await db.collection('therapistLibrary').doc(auth.currentUser.email).set(_plTherapistData);
-  } catch (e) { /* non-fatal */ }
+    return true;
+  } catch (e) {
+    console.error('[Motus] library save failed:', e);
+    showNotice('Your change could not be saved. Check your connection and try again.');
+    return false;
+  }
 }
 
 function epUpdateRequireAllVisibility() {
