@@ -2920,12 +2920,10 @@ function openSetInputModal() {
   _manualCamSetEndedAt = Date.now();
   const setInput = document.getElementById('setInputModal');
   const repsInput = document.getElementById('setInputReps');
-  const painInput = document.getElementById('setInputPain');
   const notesInput = document.getElementById('setInputNotes');
 
   const defaultReps = _manualCamProtocol?.reps || 10;
   if (repsInput) repsInput.value = defaultReps;
-  if (painInput) painInput.value = 0;
   if (notesInput) { notesInput.value = ''; notesInput.style.display = 'none'; }
 
   const badge = document.getElementById('setInputBadgeText');
@@ -2941,7 +2939,6 @@ function openSetInputModal() {
   if (repsTgt) repsTgt.textContent = t('si.goalWas', { n: defaultReps });
 
   siInitPainGrid();
-  siSelectPain(0);
 
   document.querySelectorAll('#setInputModal .rd-chip').forEach(c => c.classList.remove('active'));
 
@@ -2962,7 +2959,14 @@ function manualCamCancelSet() {
 async function manualCamSaveSet() {
   const reps = Math.max(0, Math.min(100, parseInt(document.getElementById('setInputReps').value) || 0));
   const _rawPain = parseInt(document.getElementById('setInputPain').value);
-  const pain = Math.max(0, Math.min(10, isNaN(_rawPain) ? 0 : _rawPain));
+  if (isNaN(_rawPain)) {
+    // Never fill this in for the patient: a skipped question stored as 0 reads to
+    // the therapist as "no pain".
+    document.getElementById('siPainMissing').hidden = false;
+    document.getElementById('siPainRange').focus();
+    return;
+  }
+  const pain = Math.max(0, Math.min(10, _rawPain));
   // The chips are .rd-chip. This queried '.si-chip.active' — a class that
   // appears nowhere in the app — so it always matched nothing and every
   // built-in comment ("A bit stiff", "Sharp pain") was silently dropped. Only
@@ -9630,7 +9634,20 @@ function siInitPainGrid() {
     // continuous smear — the slider snaps to whole numbers anyway.
     ticks.innerHTML = Array.from({ length: PAIN_MAX + 1 }, () => '<i></i>').join('');
   }
+  siClearPain();
+}
+
+// Unanswered, which is not the same as 0. The slider has to sit somewhere, so the
+// chip and the faded thumb are what say that nothing has been chosen yet.
+function siClearPain() {
   siSelectPain(0);
+  document.getElementById('setInputPain').value = '';
+  document.getElementById('siPainNum').textContent = '';
+  document.getElementById('siPainWord').textContent = 'Not answered';
+  document.getElementById('siPainRange').setAttribute('aria-valuetext', 'Not answered');
+  document.getElementById('siPainButtons').classList.add('is-unset');
+  document.getElementById('siPainChip').classList.add('is-unset');
+  document.getElementById('siNoPainBtn').setAttribute('aria-pressed', 'false');
 }
 
 function siSelectPain(val) {
@@ -9654,6 +9671,11 @@ function siSelectPain(val) {
   if (chip) chip.classList.toggle('danger', v >= HIGH_PAIN);
   const slider = document.getElementById('siPainButtons');
   if (slider) slider.classList.toggle('danger', v >= HIGH_PAIN);
+  slider?.classList.remove('is-unset');
+  chip?.classList.remove('is-unset');
+  document.getElementById('siNoPainBtn')?.setAttribute('aria-pressed', String(v === 0));
+  const missing = document.getElementById('siPainMissing');
+  if (missing) missing.hidden = true;
 }
 
 // Redesign: reveal the free-text note when the "Type a note…" chip is tapped

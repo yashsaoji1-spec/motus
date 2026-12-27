@@ -20,11 +20,13 @@ const src = [
   grab(/function normalizePain\(/),
   grab(/function painBucketLabel\(/),
   grab(/function siInitPainGrid\(/),
+  grab(/function siClearPain\(/),
   grab(/function siSelectPain\(/),
 ].join('\n');
 
 const mkClassList = () => ({ _s: new Set(),
   toggle(c, on) { on ? this._s.add(c) : this._s.delete(c); },
+  add(c) { this._s.add(c); }, remove(c) { this._s.delete(c); },
   contains(c) { return this._s.has(c); } });
 
 function mkEl(id) {
@@ -44,6 +46,8 @@ const els = {
   siPainRange: mkEl('siPainRange'),
   siPainChip: mkEl('siPainChip'),
   siPainButtons: mkEl('siPainButtons'),
+  siNoPainBtn: mkEl('siNoPainBtn'),
+  siPainMissing: mkEl('siPainMissing'),
   ticks: mkEl('ticks'),
 };
 // innerHTML on the ticks container should update childElementCount like a real DOM.
@@ -74,7 +78,11 @@ eq('HIGH_PAIN is 7', HIGH_PAIN, 7);
 fns.siInitPainGrid();
 console.log('\n--- init ---');
 eq('renders one tick per stop (11)', els.ticks.childElementCount, PAIN_MAX + 1);
-eq('init defaults to 0', els.setInputPain.value, 0);
+eq('starts unanswered, never 0', els.setInputPain.value, '');
+eq('says it is unanswered', els.siPainWord.textContent, 'Not answered');
+fns.siSelectPain(0);
+eq('choosing 0 stores 0', els.setInputPain.value, 0);
+eq('choosing 0 clears the unanswered look', els.siPainButtons.classList.contains('is-unset'), false);
 
 console.log('\n--- every whole number 0..10 round-trips ---');
 for (let v = 0; v <= PAIN_MAX; v++) {

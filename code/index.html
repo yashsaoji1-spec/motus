@@ -518,7 +518,7 @@
 <div id="setInputModal" class="pt-bottom-sheet-overlay patient-scope" style="display:none;">
   <!-- Hidden inputs read by manualCamSaveSet -->
   <input type="hidden" id="setInputReps" value="10" />
-  <input type="hidden" id="setInputPain" value="1" />
+  <input type="hidden" id="setInputPain" value="" />
 
   <div class="pt-bottom-sheet rd-sheet" onclick="event.stopPropagation()">
     <div class="pt-bottom-sheet-handle"></div>
@@ -547,7 +547,7 @@
     <div class="rd-sheet-card">
       <div class="rd-pain-head">
         <span class="rd-sheet-label" data-i18n="si.howMuchHurt">How much did it hurt?</span>
-        <span class="rd-pain-chip" id="siPainChip"><b id="siPainNum">0</b><span id="siPainWord">Not at all</span></span>
+        <span class="rd-pain-chip" id="siPainChip"><b id="siPainNum"></b><span id="siPainWord"></span></span>
       </div>
       <div id="siPainButtons" class="rd-pain-slider">
         <input type="range" id="siPainRange" class="rd-pain-input" min="0" max="10" step="1" value="0"
@@ -558,6 +558,8 @@
         <span data-i18n="si.painNone">No pain</span>
         <span data-i18n="si.painWorst">Worst pain</span>
       </div>
+      <button type="button" class="rd-pain-none" id="siNoPainBtn" onclick="siSelectPain(0)">It didn't hurt</button>
+      <div class="rd-pain-missing" id="siPainMissing" role="alert" hidden>Move the slider, or tap "It didn't hurt".</div>
       <span id="setInputPainVal" hidden></span><span id="siPainSeverity" hidden></span>
     </div>
 

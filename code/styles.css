@@ -7073,6 +7073,17 @@ body:has(#manualCamScreen.active) {
 .rd-pain-slider.danger .rd-pain-input::-moz-range-progress { background: var(--rd-danger); }
 .rd-pain-slider.danger .rd-pain-input::-moz-range-thumb { background: var(--rd-danger); }
 
+/* Nothing chosen yet: the thumb is hollow, so it does not read as an answer of 0. */
+.rd-pain-chip.is-unset { background: var(--rd-divider); color: var(--rd-text2); }
+.rd-pain-slider.is-unset .rd-pain-input::-webkit-slider-thumb { background: var(--rd-card); border-color: var(--rd-text2); }
+.rd-pain-slider.is-unset .rd-pain-input::-moz-range-thumb { background: var(--rd-card); border-color: var(--rd-text2); }
+.rd-pain-none {
+  width: 100%; min-height: 48px; margin-top: 12px; border-radius: 12px; cursor: pointer;
+  background: var(--rd-card); border: 2px solid var(--rd-input-border); color: var(--rd-ink);
+  font-family: var(--rd-font); font-weight: 700; font-size: calc(15px * var(--font-scale));
+}
+.rd-pain-none[aria-pressed="true"] { background: var(--rd-teal-tint); border-color: var(--rd-teal); color: var(--rd-teal); }
+.rd-pain-missing { margin-top: 10px; color: var(--rd-danger); font-weight: 700; font-size: calc(14px * var(--font-scale)); }
 .rd-pain-anchors {
   display: flex; justify-content: space-between;
   font-size: calc(12px * var(--font-scale)); color: var(--rd-muted);
