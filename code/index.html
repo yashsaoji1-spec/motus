@@ -1269,10 +1269,28 @@
       </div>
     </div>
 
+    <!-- Privacy and security section -->
+    <div class="settings-section">
+      <div class="settings-section-title">Privacy and security</div>
+      <button class="settings-account-btn" id="changePwBtn" aria-expanded="false" aria-controls="changePwForm" onclick="toggleChangePassword()">Change password</button>
+      <form id="changePwForm" class="settings-pw-form" onsubmit="event.preventDefault(); changePassword()" hidden>
+        <label for="changePwCurrent">Current password</label>
+        <input type="password" id="changePwCurrent" class="rd-input" autocomplete="current-password" required />
+        <label for="changePwNew">New password (8 characters or more)</label>
+        <input type="password" id="changePwNew" class="rd-input" autocomplete="new-password" required />
+        <button class="rd-btn-primary settings-save-btn" id="changePwSave">Save new password</button>
+      </form>
+      <div class="settings-status" id="changePwStatus" role="status"></div>
+      <a class="settings-account-btn" href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>
+      <a class="settings-account-btn" href="/hipaa-npp" target="_blank" rel="noopener">Notice of Privacy Practices</a>
+      <a class="settings-account-btn" href="/tos" target="_blank" rel="noopener">Terms of Service</a>
+    </div>
+
     <!-- Help section -->
     <div class="settings-section">
       <div class="settings-section-title" data-i18n="set.help">Help</div>
       <button class="settings-account-btn" onclick="replayTutorial()" data-i18n="set.replayTutorial">Replay tutorial</button>
+      <a class="settings-account-btn" href="mailto:support@motusmedicine.com">Email support</a>
     </div>
 
     <!-- Account section -->

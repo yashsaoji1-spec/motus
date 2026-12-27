@@ -1834,6 +1834,7 @@ function showSettingsScreen() {
   // from nobody.
   if (discBtn) discBtn.hidden = !isPatient || !currentUser?.therapistEmail;
   settingsNameChanged();
+  toggleChangePassword(false);
   showScreen('settingsScreen');
 }
 
@@ -1867,6 +1868,43 @@ async function saveSettings() {
   } catch (e) {
     console.error('[Motus] saveSettings failed:', e);
     status.textContent = 'Not saved. Check your connection and try again.';
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function toggleChangePassword(open = document.getElementById('changePwForm').hidden) {
+  const form = document.getElementById('changePwForm');
+  form.reset();
+  form.hidden = !open;
+  document.getElementById('changePwBtn').setAttribute('aria-expanded', String(open));
+  document.getElementById('changePwStatus').textContent = '';
+  if (open) document.getElementById('changePwCurrent').focus();
+}
+
+async function changePassword() {
+  const status = document.getElementById('changePwStatus');
+  const btn = document.getElementById('changePwSave');
+  const current = document.getElementById('changePwCurrent').value;
+  const next = document.getElementById('changePwNew').value;
+  if (next.length < 8) { status.textContent = t('action.pwTooShort'); return; }
+  btn.disabled = true;
+  status.textContent = '';
+  try {
+    const user = auth.currentUser;
+    // Asking for the current password keeps someone who picks up an unlocked phone
+    // from taking over the account.
+    await user.reauthenticateWithCredential(firebase.auth.EmailAuthProvider.credential(user.email, current));
+    await user.updatePassword(next);
+    toggleChangePassword(false);
+    status.textContent = 'Password changed.';
+    writeAuditLog('password_changed', user.email);
+  } catch (e) {
+    const wrong = ['auth/wrong-password', 'auth/invalid-credential', 'auth/invalid-login-credentials'].includes(e.code);
+    if (!wrong) console.error('[Motus] changePassword failed:', e);
+    status.textContent = wrong ? 'The current password is not right.'
+      : e.code === 'auth/too-many-requests' ? 'Too many tries. Wait a few minutes, then try again.'
+      : 'Not changed. Check your connection and try again.';
   } finally {
     btn.disabled = false;
   }
@@ -9823,7 +9861,7 @@ Object.assign(window, {
   handleLogin, handleForgot, selectRole, togglePassword,
   resendVerification, submitAuthActionReset, finishAuthAction,
   submitSignup,
-  showSettingsScreen, showSettingsBack, saveSettings, settingsNameChanged,
+  showSettingsScreen, showSettingsBack, saveSettings, settingsNameChanged, toggleChangePassword, changePassword,
   handleConnect, skipConnect, goToConnect,
   logout, requestLogout, closeLogoutModal, confirmLogout, resetInactivityTimer,
   _openConfirmModal, _closeConfirmModal, _doConfirm,

@@ -7081,6 +7081,10 @@ body:has(#manualCamScreen.active) {
 .settings-screen .settings-section-title { font-family: var(--rd-font); font-size: calc(13px * var(--font-scale)); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--rd-muted); margin-bottom: 12px; }
 .settings-screen .settings-field { margin-bottom: 14px; }
 .settings-save-btn { margin-top: 12px; }
+a.settings-account-btn { display: block; box-sizing: border-box; text-decoration: none; }
+.settings-pw-form { padding: 4px 16px 14px; }
+.settings-pw-form label { display: block; margin: 10px 0 6px; font-family: var(--rd-font); font-size: calc(14px * var(--font-scale)); font-weight: 700; color: var(--rd-ink); }
+#changePwStatus:not(:empty) { margin: 8px 16px 12px; }
 .settings-status { font-family: var(--rd-font); font-size: calc(14px * var(--font-scale)); color: var(--rd-text2); }
 .settings-status:not(:empty) { margin-top: 8px; }
 .settings-screen .settings-field:last-child { margin-bottom: 0; }
