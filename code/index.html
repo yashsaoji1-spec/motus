@@ -1238,23 +1238,15 @@
     <h1 class="rd-screen-title" data-i18n="set.title">Settings</h1>
   </div>
   <div class="settings-body">
-    <div id="settingsSavedModal" class="settings-saved-modal" style="display:none" role="dialog" aria-modal="true" aria-labelledby="settingsSavedModalTitle">
-      <div class="settings-saved-modal-box">
-        <div class="settings-saved-modal-title" id="settingsSavedModalTitle">Settings saved</div>
-        <div class="settings-saved-modal-sub">Your changes have been updated.</div>
-        <div class="settings-saved-modal-actions">
-          <button class="pt-btn-hero" onclick="settingsSavedGoHome()">Back to home</button>
-          <button class="pt-btn-outline" onclick="settingsSavedStay()">Keep editing</button>
-        </div>
-      </div>
-    </div>
-
     <!-- Profile section -->
     <div class="settings-section">
       <div class="settings-section-title" data-i18n="set.profile">Profile</div>
       <div class="settings-field">
         <label for="settingsName" data-i18n="set.name">Name</label>
-        <input type="text" id="settingsName" class="rd-input" maxlength="80" />
+        <input type="text" id="settingsName" class="rd-input" maxlength="80" autocomplete="name"
+               oninput="settingsNameChanged()" onkeydown="if(event.key==='Enter') saveSettings()" />
+        <button class="rd-btn-primary settings-save-btn" id="settingsSaveBtn" onclick="saveSettings()" hidden>Save name</button>
+        <div class="settings-status" id="settingsStatus" role="status"></div>
       </div>
       <div class="settings-field">
         <label data-i18n="auth.email">Email</label>
@@ -1290,9 +1282,6 @@
       <button class="settings-account-btn settings-account-btn--danger" onclick="deleteMyAccount()" data-i18n="set.deleteAccount">Delete account</button>
       <button class="settings-account-btn" onclick="requestLogout()" data-i18n="set.signOut">Sign out</button>
     </div>
-  </div>
-  <div class="settings-footer">
-    <button class="pt-btn-hero" onclick="saveSettings()" data-i18n="set.save">Save</button>
   </div>
 </div>
 

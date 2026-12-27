@@ -375,7 +375,6 @@ const I18N = {
     'set.disconnect': 'Disconnect from therapist',
     'set.deleteAccount': 'Delete account',
     'set.signOut': 'Sign out',
-    'set.save': 'Save',
     // Destructive-action confirm modal
     'confirm.title': 'Are you sure?',
     'confirm.cancel': 'Cancel',
@@ -657,7 +656,6 @@ const I18N = {
     'set.disconnect': 'Desconectar del terapeuta',
     'set.deleteAccount': 'Eliminar cuenta',
     'set.signOut': 'Cerrar sesión',
-    'set.save': 'Guardar',
     // Destructive-action confirm modal
     'confirm.title': '¿Estás seguro?',
     'confirm.cancel': 'Cancelar',
@@ -1835,8 +1833,7 @@ function showSettingsScreen() {
   // Was shown to every patient, connected or not — offering to disconnect
   // from nobody.
   if (discBtn) discBtn.hidden = !isPatient || !currentUser?.therapistEmail;
-  const modal = document.getElementById('settingsSavedModal');
-  if (modal) modal.style.display = 'none';
+  settingsNameChanged();
   showScreen('settingsScreen');
 }
 
@@ -1844,65 +1841,35 @@ function showSettingsBack() {
   showScreen(currentRole === 'therapist' ? 'therapistScreen' : 'patientScreen');
 }
 
+// The Save button is there only while the name differs from the saved one.
+function settingsNameChanged() {
+  const name = document.getElementById('settingsName').value.trim();
+  document.getElementById('settingsSaveBtn').hidden = name === (currentUser?.name || '');
+  document.getElementById('settingsStatus').textContent = '';
+}
+
 async function saveSettings() {
   const email = firebase.auth().currentUser?.email;
   if (!email) return;
-  const name     = document.getElementById('settingsName')?.value.trim() || '';
+  const status = document.getElementById('settingsStatus');
+  const btn = document.getElementById('settingsSaveBtn');
+  const name = document.getElementById('settingsName').value.trim();
   const language = document.getElementById('settingsLanguage')?.value || 'en';
-  if (!name || name.length < 2) {
-    const modal = document.getElementById('settingsSavedModal');
-    if (modal) {
-      modal.querySelector('.settings-saved-modal-title').textContent = 'Invalid name';
-      modal.querySelector('.settings-saved-modal-sub').textContent = 'Name must be at least 2 characters.';
-      modal.querySelector('.pt-btn-hero').style.display = 'none';
-      modal.querySelector('.pt-btn-outline').textContent = 'OK';
-      modal.style.display = 'flex';
-    }
-    return;
-  }
-  const update = { name, language };
+  if (name.length < 2) { status.textContent = 'Name must be at least 2 characters.'; return; }
+  btn.disabled = true;
   try {
-    await db.collection('users').doc(email).update(update);
-    // Refresh currentUser in memory
-    if (currentUser) {
-      currentUser.name     = name;
-      currentUser.language = language;
-    }
-    await writeAuditLog('settings_update', email);
-    const modal = document.getElementById('settingsSavedModal');
-    if (modal) {
-      modal.querySelector('.settings-saved-modal-title').textContent = 'Settings saved';
-      modal.querySelector('.settings-saved-modal-sub').textContent = 'Your changes have been updated.';
-      const heroBtn = modal.querySelector('.pt-btn-hero');
-      const outlineBtn = modal.querySelector('.pt-btn-outline');
-      heroBtn.style.display = '';
-      outlineBtn.textContent = 'Keep editing';
-      modal.style.display = 'flex';
-    }
+    await db.collection('users').doc(email).update({ name, language });
+    Object.assign(currentUser, { name, language });
+    writeAuditLog('settings_update', email);
+    btn.hidden = true;
+    status.textContent = 'Saved.';
+    showOwnName();
   } catch (e) {
-    const modal = document.getElementById('settingsSavedModal');
-    if (modal) {
-      modal.querySelector('.settings-saved-modal-title').textContent = 'Save failed';
-      modal.querySelector('.settings-saved-modal-sub').textContent = 'Please try again.';
-      const heroBtn = modal.querySelector('.pt-btn-hero');
-      const outlineBtn = modal.querySelector('.pt-btn-outline');
-      heroBtn.style.display = 'none';
-      outlineBtn.textContent = 'OK';
-      modal.style.display = 'flex';
-    }
     console.error('[Motus] saveSettings failed:', e);
+    status.textContent = 'Not saved. Check your connection and try again.';
+  } finally {
+    btn.disabled = false;
   }
-}
-
-function settingsSavedGoHome() {
-  const modal = document.getElementById('settingsSavedModal');
-  if (modal) modal.style.display = 'none';
-  showScreen(currentRole === 'therapist' ? 'therapistScreen' : 'patientScreen');
-}
-
-function settingsSavedStay() {
-  const modal = document.getElementById('settingsSavedModal');
-  if (modal) modal.style.display = 'none';
 }
 
 async function handleForgot() {
@@ -4966,12 +4933,16 @@ async function refreshPatientList() {
   }
 }
 
+// The signed-in person's name, wherever it is on screen.
+function showOwnName() {
+  const name = currentUser?.name || '';
+  document.getElementById('patientDisplayName').textContent = name;
+  document.getElementById('thRailName').textContent = name || 'Therapist';
+  document.getElementById('thRailAvatar').textContent = (name || 'T').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
+}
+
 async function loadConnectedPatients() {
-  // Redesign: fill the nav-rail identity (name + initials)
-  const _rn = document.getElementById('thRailName');
-  const _ra = document.getElementById('thRailAvatar');
-  if (_rn && currentUser) _rn.textContent = currentUser.name || 'Therapist';
-  if (_ra && currentUser) _ra.textContent = (currentUser.name || 'T').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
+  showOwnName();
 
   const container = document.getElementById('patientRows');
   if (!container) return;
@@ -9852,7 +9823,7 @@ Object.assign(window, {
   handleLogin, handleForgot, selectRole, togglePassword,
   resendVerification, submitAuthActionReset, finishAuthAction,
   submitSignup,
-  showSettingsScreen, showSettingsBack, saveSettings, settingsSavedGoHome, settingsSavedStay,
+  showSettingsScreen, showSettingsBack, saveSettings, settingsNameChanged,
   handleConnect, skipConnect, goToConnect,
   logout, requestLogout, closeLogoutModal, confirmLogout, resetInactivityTimer,
   _openConfirmModal, _closeConfirmModal, _doConfirm,

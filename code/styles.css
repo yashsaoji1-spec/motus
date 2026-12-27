@@ -5616,37 +5616,10 @@ body:has(#manualCamScreen.active) {
 .settings-account-btn:hover { background: var(--accent-dim); }
 .settings-account-btn--danger { color: var(--danger); }
 .settings-account-btn--danger:hover { background: rgba(204, 41, 54, 0.06); }
-.settings-footer {
-  position: fixed; bottom: 0; left: 0; right: 0;
-  padding: 12px 20px; background: var(--surface);
-  border-top: 1px solid var(--border); z-index: 10;
-}
 /* on wide screens, keep the settings column readable instead of edge-to-edge */
 @media (min-width: 760px) {
   .settings-body > * { max-width: 680px; width: 100%; margin-left: auto; margin-right: auto; }
-  .settings-footer { display: flex; justify-content: center; }
-  .settings-footer .pt-btn-hero { max-width: 680px; width: 100%; }
 }
-.settings-saved-modal {
-  position: fixed; inset: 0; background: rgba(0,0,0,0.4);
-  display: flex; align-items: center; justify-content: center;
-  z-index: 200; padding: 20px;
-}
-.settings-saved-modal-box {
-  background: var(--surface); border-radius: 16px; padding: 28px 24px;
-  width: 100%; max-width: 340px; display: flex; flex-direction: column; gap: 8px;
-  box-shadow: 0 8px 32px rgba(0,0,0,0.18);
-}
-.settings-saved-modal-title {
-  font-size: var(--text-lg); font-weight: var(--font-semibold); color: var(--text);
-}
-.settings-saved-modal-sub {
-  font-size: var(--text-sm); color: var(--muted); margin-bottom: 8px;
-}
-.settings-saved-modal-actions {
-  display: flex; flex-direction: column; gap: 8px; margin-top: 4px;
-}
-
 /* ═══════════════════════════════════════════════════════════════════════════
    Motus — Shared Components
    ═══════════════════════════════════════════════════════════════════════ */
@@ -7089,19 +7062,16 @@ body:has(#manualCamScreen.active) {
 
 /* ── Patient settings (2p) ────────────────────────────────────────────────── */
 .settings-screen { background: var(--rd-paper); }
+#settingsScreen.screen.active { padding-bottom: 0; background: var(--rd-paper); }
 .rd-settings-header { display: flex; align-items: center; gap: 12px; padding: max(env(safe-area-inset-top), 16px) 20px 12px; background: var(--rd-paper); position: sticky; top: 0; z-index: var(--z-nav); }
 .settings-screen .settings-body { background: var(--rd-paper); padding: 4px 20px 96px; gap: 0; }
-.settings-screen.settings-with-nav .settings-body { padding-bottom: calc(140px + env(safe-area-inset-bottom, 0px)); }
+.settings-screen.settings-with-nav .settings-body { padding-bottom: calc(80px + env(safe-area-inset-bottom, 0px)); }
 /* Lock settings to the viewport so the body scrolls internally and its bottom
-   padding clears the fixed nav (the Save button was hidden behind it). Also
+   padding clears the fixed nav. Also
    remap the leftover navy/sky-blue tokens to the redesign palette (scoped to
    settings only, so other patient screens are untouched). */
 #settingsScreen.screen.active { height: 100vh; height: 100dvh; overflow: hidden; }
 .settings-screen .rd-settings-header { flex-shrink: 0; }
-/* The Save bar is position:fixed; lift it above the fixed bottom nav so they
-   don't collide (both were pinned to bottom:0). */
-.settings-screen .settings-footer { bottom: 0; background: var(--rd-card); border-top-color: var(--rd-card-border); }
-.settings-screen.settings-with-nav .settings-footer { bottom: calc(62px + env(safe-area-inset-bottom, 0px)); }
 /* .settings-body is a flex column; with a locked height its children would
    otherwise compress and hide fields — keep them at natural size so the body
    scrolls instead. */
@@ -7110,6 +7080,9 @@ body:has(#manualCamScreen.active) {
 .settings-screen .settings-section { background: var(--rd-card); border: 1px solid var(--rd-card-border); border-radius: var(--radius-xl); padding: 16px; margin-bottom: 14px; box-shadow: none; }
 .settings-screen .settings-section-title { font-family: var(--rd-font); font-size: calc(13px * var(--font-scale)); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--rd-muted); margin-bottom: 12px; }
 .settings-screen .settings-field { margin-bottom: 14px; }
+.settings-save-btn { margin-top: 12px; }
+.settings-status { font-family: var(--rd-font); font-size: calc(14px * var(--font-scale)); color: var(--rd-text2); }
+.settings-status:not(:empty) { margin-top: 8px; }
 .settings-screen .settings-field:last-child { margin-bottom: 0; }
 .settings-screen .settings-field label { display: block; font-family: var(--rd-font); font-size: calc(14px * var(--font-scale)); font-weight: 700; color: var(--rd-ink); margin-bottom: 6px; }
 .settings-screen .settings-field .rd-input, .settings-screen .settings-field .rd-select { margin: 0; }
@@ -7119,8 +7092,6 @@ body:has(#manualCamScreen.active) {
 /* Account/link rows + save footer within settings */
 .settings-screen .settings-row, .settings-screen .settings-account-btn { font-family: var(--rd-font); color: var(--rd-ink); }
 .settings-screen .settings-account-btn--danger { color: var(--rd-danger); }
-.settings-screen .settings-footer .pt-btn-hero { background: var(--rd-teal); border-radius: var(--radius-lg); font-family: var(--rd-font); min-height: 60px; }
-.settings-screen .settings-footer .pt-btn-hero:hover { background: var(--rd-teal-hover); opacity: 1; }
 
 /* ── Record a set (2k) ────────────────────────────────────────────────────── */
 #manualCamScreen.mcam-screen { background: var(--rd-paper); }
