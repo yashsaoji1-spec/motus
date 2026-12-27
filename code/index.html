@@ -156,16 +156,12 @@
       <h1 class="rd-auth-title" data-i18n="forgot.title">Reset Password</h1>
       <p class="rd-auth-sub" data-i18n="forgot.sub">We'll send you a reset link</p>
       <div id="forgotError" class="rd-auth-error" style="display:none" aria-live="polite"></div>
-      <div id="forgotSuccess" class="rd-auth-success" style="display:none"></div>
+      <div id="forgotSuccess" class="rd-auth-success" style="display:none" aria-live="polite"></div>
       <div class="rd-field">
         <div class="rd-field-labelrow"><label class="rd-label" for="forgotEmail" data-i18n="forgot.emailAddress">Email address</label></div>
-        <input class="rd-input" type="email" id="forgotEmail" placeholder="you@example.com" data-i18n-ph="auth.emailPlaceholder" />
+        <input class="rd-input" type="email" id="forgotEmail" placeholder="you@example.com" data-i18n-ph="auth.emailPlaceholder" autocomplete="email" onkeydown="if(event.key==='Enter') handleForgot()" />
       </div>
-      <div class="rd-field" id="newPasswordField" style="display:none">
-        <div class="rd-field-labelrow"><label class="rd-label" for="forgotNewPassword" data-i18n="forgot.newPassword">New Password</label><button type="button" class="rd-show-btn" onclick="rdTogglePassword('forgotNewPassword', this)" data-i18n="auth.show">Show</button></div>
-        <input class="rd-input" type="password" id="forgotNewPassword" placeholder="Min. 8 characters" data-i18n-ph="signup.min8" />
-      </div>
-      <button class="rd-btn-primary rd-mt" id="forgotBtn" onclick="handleForgot()" data-i18n="forgot.findAccount">Find Account</button>
+      <button class="rd-btn-primary rd-mt" id="forgotBtn" onclick="handleForgot()" data-i18n="forgot.sendLink">Send reset link</button>
       <button class="rd-link-btn" onclick="showScreen('loginScreen')" data-i18n="forgot.backToSignIn">Back to sign in</button>
     </div>
   </div>

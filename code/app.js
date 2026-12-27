@@ -146,7 +146,7 @@ const I18N = {
     'forgot.sub': "We'll send you a reset link",
     'forgot.emailAddress': 'Email address',
     'forgot.newPassword': 'New Password',
-    'forgot.findAccount': 'Find Account',
+    'forgot.sendLink': 'Send reset link',
     'forgot.backToSignIn': 'Back to sign in',
     // Consent
     'consent.title': 'Before we begin',
@@ -431,7 +431,7 @@ const I18N = {
     'forgot.sub': 'Te enviaremos un enlace para restablecerla',
     'forgot.emailAddress': 'Correo electrónico',
     'forgot.newPassword': 'Nueva contraseña',
-    'forgot.findAccount': 'Buscar cuenta',
+    'forgot.sendLink': 'Enviar enlace',
     'forgot.backToSignIn': 'Volver a iniciar sesión',
     'consent.title': 'Antes de comenzar',
     'consent.sub': 'Lee y acepta para continuar',
@@ -1503,14 +1503,8 @@ function showScreen(screenId) {
   // Reset forgot-password form if navigating away mid-flow
   if (screenId !== 'forgotScreen') {
     const fe = document.getElementById('forgotEmail');
-    const fp = document.getElementById('forgotNewPassword');
-    const npf = document.getElementById('newPasswordField');
-    const fb = document.getElementById('forgotBtn');
     const fs = document.getElementById('forgotSuccess');
-    if (fe)  { fe.value = ''; fe.disabled = false; }
-    if (fp)  fp.value = '';
-    if (npf) npf.style.display = 'none';
-    if (fb)  fb.textContent = 'Find Account';
+    if (fe)  fe.value = '';
     if (fs)  fs.style.display = 'none';
     hideError('forgotError');
   }
@@ -1541,11 +1535,6 @@ function escJsAttr(str) {
    SECTION 3: LOGIN / SIGNUP / FORGOT
    ══════════════════════════════════════════════════════════════════════════ */
 
-const LOGIN_MAX_ATTEMPTS = 5;
-const LOGIN_LOCKOUT_MS   = 15 * 60 * 1000; // 15 minutes
-let _loginAttempts  = 0;
-let _loginLockedUntil = 0;
-
 // ── Password visibility toggle (login / signup / reset fields) ──────────────
 function togglePassword(inputId, btn) {
   const input = document.getElementById(inputId);
@@ -1563,13 +1552,6 @@ function togglePassword(inputId, btn) {
 async function handleLogin() {
   hideError('loginError');
 
-  const now = Date.now();
-  if (now < _loginLockedUntil) {
-    const secsLeft = Math.ceil((_loginLockedUntil - now) / 1000);
-    showError('loginError', `Too many failed attempts. Try again in ${secsLeft} seconds.`);
-    return;
-  }
-
   const email    = document.getElementById('loginEmail').value.trim().toLowerCase();
   const password = document.getElementById('loginPassword').value;
   if (!email || !password) { showError('loginError', 'Please enter your email and password.'); return; }
@@ -1578,26 +1560,17 @@ async function handleLogin() {
   if (btn) { btn.disabled = true; btn.textContent = t('auth.signingIn'); }
   try {
     await auth.signInWithEmailAndPassword(email, password);
-    _loginAttempts = 0;
     // onAuthStateChanged handles routing
   } catch (e) {
     const isCredError = (e.code === 'auth/wrong-password' || e.code === 'auth/user-not-found' ||
                          e.code === 'auth/invalid-credential' || e.code === 'auth/invalid-login-credentials');
 
-    if (isCredError) {
-      _loginAttempts++;
-      if (_loginAttempts >= LOGIN_MAX_ATTEMPTS) {
-        _loginLockedUntil = Date.now() + LOGIN_LOCKOUT_MS;
-        _loginAttempts = 0;
-        showError('loginError', 'Too many failed attempts. Account locked for 15 minutes.');
-        return;
-      }
-    }
-    if (!isCredError) Sentry.captureException(e, { tags: { flow: 'auth-signin' } });
-    showError('loginError',
-      isCredError
-        ? `Incorrect email or password. ${LOGIN_MAX_ATTEMPTS - _loginAttempts} attempt(s) remaining.`
-        : (e.message || 'Sign in failed. Please try again.'));
+    const plain = isCredError ? 'That email and password do not match. Check both, or reset your password below.'
+      : e.code === 'auth/too-many-requests' ? 'Too many tries. Wait a few minutes, or reset your password below.'
+      : e.code === 'auth/network-request-failed' ? 'No connection. Check your internet and try again.'
+      : null;
+    if (!plain) Sentry.captureException(e, { tags: { flow: 'auth-signin' } });
+    showError('loginError', plain || e.message || 'Sign in failed. Please try again.');
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = origText; }
   }
@@ -1658,8 +1631,7 @@ async function submitSignup() {
         console.error('[Motus] could not remove half-created account:', delErr);
       }
     }
-    // Don't leave a half-created account signed in — the success path signs out
-    // too, and the verification gate expects to be reached from a clean state.
+    // Don't leave a half-created account signed in.
     if (accountCreated && !cleanedUp) { try { await auth.signOut(); } catch (_) {} }
     let msg;
     if (e.code === 'auth/email-already-in-use') {
@@ -1904,22 +1876,26 @@ async function changePassword() {
 
 async function handleForgot() {
   hideError('forgotError');
+  hideError('forgotSuccess');
   const email = document.getElementById('forgotEmail').value.trim().toLowerCase();
   if (!email) { showError('forgotError', 'Please enter your email.'); return; }
+  const btn = document.getElementById('forgotBtn');
+  btn.disabled = true;
   try {
     await auth.sendPasswordResetEmail(email);
-    const successEl = document.getElementById('forgotSuccess');
-    successEl.textContent = 'Password reset email sent! Check your inbox.';
-    successEl.style.display = 'block';
-    setTimeout(() => {
-      successEl.style.display = 'none';
-      document.getElementById('forgotEmail').value = '';
-      showScreen('loginScreen');
-    }, 3000);
   } catch (e) {
-    // Don't distinguish user-not-found — prevents account enumeration
-    showError('forgotError', 'If an account exists with that email, a reset link has been sent.');
+    // An unknown address gets the same answer as a known one, so this screen
+    // can't be used to find out who has an account.
+    if (e.code !== 'auth/user-not-found') {
+      showError('forgotError', e.code === 'auth/invalid-email' ? 'Please enter a valid email address.'
+        : e.code === 'auth/too-many-requests' ? 'Too many tries. Wait a few minutes and try again.'
+        : 'The link could not be sent. Check your connection and try again.');
+      return;
+    }
+  } finally {
+    btn.disabled = false;
   }
+  showError('forgotSuccess', `If ${email} has an account, a reset link is on its way. Look in your spam folder too.`);
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
