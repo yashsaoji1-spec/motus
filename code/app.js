@@ -2537,8 +2537,7 @@ async function updatePatientHomeScreen() {
   }
 
   // Stats row
-  const sevenDaysAgo = new Date(Date.now() - 7 * 86400000);
-  const recent7 = sessions.filter(s => new Date(s.date) > sevenDaysAgo);
+  const recent7 = sessions.filter(s => new Date(s.date) >= startOfLast7Days());
   // "This week" = distinct active days in the last 7 (design 2h: "5 of 7 days")
   const adherenceEl = document.getElementById('ptStatAdherence');
   const daysThisWeek = new Set(recent7.map(s => new Date(s.date).toDateString())).size;
@@ -4591,6 +4590,15 @@ function sessionPainValue(s) {
   return num(s.pain);
 }
 
+// Midnight at the start of the last 7 calendar days, today included. Counting back
+// 168 hours instead reaches into an eighth day, which could read "8 of 7".
+function startOfLast7Days() {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - 6);
+  return d;
+}
+
 // Mean pain across sessions, skipping any with no pain recorded. Returns null
 // when none of them have pain — callers must render a dash, never 0.
 function avgPainOf(sessions) {
@@ -5009,8 +5017,7 @@ async function showRealPatient(patient) {
   const reviewBtnHtml = `<button class="tp-btn" onclick="openReviewDialog('${escJsAttr(patient.email)}')"${toReview ? ` aria-label="${t('th.review')}, ${toReview}"` : ''}>${t('th.review')}${toReview ? `<span class="pd-btn-badge">${toReview}</span>` : ''}</button>`;
 
   // Vitals
-  const sevenDaysAgo = new Date(Date.now() - 7 * 86400000);
-  const recent7 = sessions.filter(s => new Date(s.date) > sevenDaysAgo);
+  const recent7 = sessions.filter(s => new Date(s.date) >= startOfLast7Days());
   // Count distinct workout DAYS, not raw docs: the app writes one session doc per
   // exercise, so 3 exercises/day for 6 days would otherwise read as "18 sessions"
   // instead of the meaningful "6 days worked out this week".
@@ -5159,8 +5166,8 @@ async function showRealPatient(patient) {
 // A plain-text week for the therapist to paste into the clinic's own notes.
 function buildPatientSummary(patient, sessions, protocols) {
   const day = d => new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-  const from = new Date(Date.now() - 7 * 86400000);
-  const recent = sessions.filter(s => new Date(s.date) > from);
+  const from = startOfLast7Days();
+  const recent = sessions.filter(s => new Date(s.date) >= from);
   // One entry per set, so a single painful set is not hidden by the session's average.
   const sets = recent.flatMap(s => (s.setData?.length ? s.setData : [s]).map(x => ({
     name: exName(s.exerciseType), date: s.date, notes: (x.notes || '').trim(),
