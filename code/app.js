@@ -232,16 +232,6 @@ const I18N = {
     'home.yourTherapist': 'Your Therapist',
     'home.weekOf': 'Week of {date}',
     // Exercises
-    'ex.myExercises': 'My Exercises',
-    'ex.assignedByTherapist': 'Assigned by your therapist',
-    'ex.demo': 'Demo',
-    'ex.noDemo': 'no demo video yet',
-    'ex.emptyTitle': 'No exercises yet',
-    'ex.emptySub': 'Your therapist will assign your plan.',
-    'ex.repsSets': '{reps} reps × {sets} sets · {freq}',
-    'ex.showAll': 'Show all {n} exercises',
-    'ex.showLess': 'Show less',
-    'ex.done': 'Done',
     'prog.title': 'My Progress',
     'prog.emptyTitle': 'No progress yet',
     'prog.emptySub': 'Complete your first session to start tracking progress.',
@@ -531,16 +521,6 @@ const I18N = {
     'home.avgPain': 'DOLOR PROM.',
     'home.yourTherapist': 'Tu terapeuta',
     'home.weekOf': 'Semana del {date}',
-    'ex.myExercises': 'Mis ejercicios',
-    'ex.assignedByTherapist': 'Asignado por tu terapeuta',
-    'ex.demo': 'Demo',
-    'ex.noDemo': 'aún sin video',
-    'ex.emptyTitle': 'Aún no hay ejercicios',
-    'ex.emptySub': 'Tu terapeuta asignará tu plan.',
-    'ex.repsSets': '{reps} reps × {sets} series · {freq}',
-    'ex.showAll': 'Ver los {n} ejercicios',
-    'ex.showLess': 'Ver menos',
-    'ex.done': 'Hecho',
     'prog.title': 'Mi progreso',
     'prog.emptyTitle': 'Aún no hay progreso',
     'prog.emptySub': 'Completa tu primera sesión para empezar a ver tu progreso.',
@@ -777,10 +757,6 @@ function setLanguage(code, opts) {
     if (typeof updatePatientHomeScreen === 'function' && document.getElementById('patientScreen')?.classList.contains('active')) {
       updatePatientHomeScreen();
     }
-    const exScreen = document.getElementById('exercisesScreen');
-    if (exScreen?.classList.contains('active') && typeof showExercisesScreen === 'function') {
-      showExercisesScreen();
-    }
   } catch (_) {}
   if (o.persist && typeof currentUser === 'object' && currentUser && currentUser.email && typeof db !== 'undefined') {
     db.collection('users').doc(currentUser.email).update({ language: code }).catch(() => {});
@@ -815,7 +791,7 @@ let _cn = null; // the open clinical notes editor: see loadClinicalNotes
 var activeSheetProtocol = null;
 let _protoPatientEmail = null;
 let _bulkAssignMode = false;
-let _exercisesDoneById = {};  // sets completed today per protocolId, set in showExercisesScreen
+let _nextExerciseIndex = -1;  // first exercise not finished today, -1 when there is none
 
 // ── Protocol Library state ──
 let _plLibrary = [];
@@ -1460,7 +1436,6 @@ const screenTitles = {
   patientScreen:       'Motus Medicine — Home',
   cameraScreen:        'Motus Medicine — Session',
   therapistScreen:     'Motus Medicine — Therapist Dashboard',
-  exercisesScreen:     'Motus Medicine — My Exercises',
   progressScreen:      'Motus Medicine — My Progress',
   pendingScreen:       'Motus Medicine — Pending Approval',
   adminScreen:         'Motus Medicine — Admin Panel',
@@ -1511,7 +1486,7 @@ function showScreen(screenId) {
   if (!AUTH_SCREENS.has(screenId)) sessionStorage.setItem('motus_screen', screenId);
 
   // Patient bottom nav: show on all patient app screens except recording screens
-  const PATIENT_NAV_SCREENS = new Set(['patientScreen', 'exercisesScreen', 'progressScreen', 'messagingScreen', 'settingsScreen']);
+  const PATIENT_NAV_SCREENS = new Set(['patientScreen', 'progressScreen', 'messagingScreen', 'settingsScreen']);
   const patientNav = document.getElementById('patientBottomNav');
   if (patientNav) patientNav.style.display = (currentRole === 'patient' && PATIENT_NAV_SCREENS.has(screenId)) ? 'flex' : 'none';
 
@@ -2258,8 +2233,7 @@ async function restoreScreen(saved) {
     if (saved === 'mlTrainerScreen' && ANGLE_TRACKING_ENABLED) { await startMLTrainer(); }
     // therapistScreen is already shown by loginSuccess — nothing to do
   } else if (currentRole === 'patient') {
-    if (saved === 'exercisesScreen') { await showExercisesScreen(); }
-    else if (saved === 'progressScreen') { await showProgressScreen(); }
+    if (saved === 'progressScreen') { await showProgressScreen(); }
     // patientScreen already shown by loginSuccess — nothing to do
   }
 }
@@ -2597,6 +2571,7 @@ async function updatePatientHomeScreen() {
         return `<li class="rd-plan-item${done ? ' done is-locked' : ''}" ${openAttrs}><div class="rd-plan-check${done ? ' done' : ''}">${check}</div><div class="rd-plan-item-body"><div class="rd-plan-item-name">${escapeHtml(name)}</div><div class="rd-plan-item-sub">${sub}${spread}</div></div>${chevron}</li>`;
       }).join('');
       const _doneCount = protocols.filter(p => setsDoneFor(p) >= dailySetTarget(p)).length;
+      _nextExerciseIndex = protocols.findIndex(p => setsDoneFor(p) < dailySetTarget(p));
       const _planDoneEl = document.getElementById('ptPlanDone');
       if (_planDoneEl) _planDoneEl.textContent = t('home.nOfMDone', { done: _doneCount, total: protocols.length });
       // The CTA was hardcoded to "Continue Session" and read that way even at 0 of 3.
@@ -2619,6 +2594,7 @@ async function updatePatientHomeScreen() {
         _startBtn.setAttribute('aria-disabled', _allDone ? 'true' : 'false');
       }
     } else {
+      _nextExerciseIndex = -1;
       planList.innerHTML = `<li class="rd-plan-empty">${t('home.noExercisesYet')}</li>`;
       const _planDoneEl = document.getElementById('ptPlanDone');
       if (_planDoneEl) _planDoneEl.textContent = '';
@@ -2752,22 +2728,10 @@ async function startSessionWithProtocol(protocol) {
   if (!mpCamera) startCamera();
 }
 
+// Start Session goes straight to the first exercise that is not finished today.
 async function startScanSession() {
-  const protocols = await getProtocols(currentUser.email);
-  if (protocols.length !== 1) {
-    // 0 protocols: exercises screen shows "no protocol" message
-    // 2+ protocols: exercises screen lets patient pick
-    showExercisesScreen();
-    return;
-  }
-  // Route through startSessionWithProtocol rather than reimplementing its tail.
-  // This button used to call openManualCameraSession() directly, which skipped
-  // the "you have already finished all your sets today"
-  // guard — so the main CTA quietly behaved differently from tapping the same
-  // exercise in the plan list.
-  _manualCamExerciseIndex = 0;
-  _manualCamTotalExercises = 1;
-  await startSessionWithProtocol(protocols[0]);
+  if (_nextExerciseIndex < 0) { await showPatientHome(); return; }
+  await startSessionByIndex(_nextExerciseIndex);
 }
 
 // ── Manual session logging (used when ANGLE_TRACKING_ENABLED = false) ──────
@@ -3233,6 +3197,7 @@ async function finishManualCamSession() {
     clearUnsavedSets();
   }
 
+  const finishedName = exName(_manualCamProtocol.exerciseType, _manualCamProtocol.exerciseName);
   _manualCamProtocol = null;
   const _setCount = _manualCamSetData.length;
   _manualCamSetData = [];
@@ -3244,13 +3209,16 @@ async function finishManualCamSession() {
     const _rep = document.getElementById('summaryTotalReps');
     const _set = document.getElementById('summarySets');
     const _pain = document.getElementById('summaryAvgPain');
-    const _msg = document.getElementById('summaryMessage');
     if (_rep) _rep.textContent = totalReps;
     if (_set) _set.textContent = _setCount;
     if (_pain) _pain.textContent = painBucketLabel(avgPain); // D-1: worded, not a number
-    if (_msg) _msg.textContent = avgPain >= 7
-      ? t('done.painHigh')
-      : t('done.sub');
+    const next = _exercisesProtocols[_nextExerciseIndex];
+    document.getElementById('summaryMessage').textContent =
+      avgPain >= HIGH_PAIN ? t('done.painHigh') : next ? `You finished ${finishedName}.` : t('done.sub');
+    document.getElementById('summaryNextBtn').hidden = !next;
+    document.getElementById('summaryProgressBtn').hidden = !!next;
+    if (next) document.getElementById('summaryNextBtn').textContent = `Next: ${exName(next.exerciseType, next.exerciseName)}`;
+    document.getElementById('summaryHomeBtn').className = next ? 'rd-done-secondary' : 'rd-done-primary';
     const overlay = document.getElementById('sessionSummaryOverlay');
     if (overlay) overlay.style.display = 'flex';
   }
@@ -3269,10 +3237,7 @@ function manualCamExit() {
 
 function finishAndExit() {
   if (_manualCamSetData.length > 0) {
-    finishManualCamSession().then(() => {
-      doCleanExit();
-      showExercisesScreen();
-    });
+    finishManualCamSession().then(doCleanExit);
   } else {
     doCleanExit();
   }
@@ -4827,87 +4792,6 @@ async function showPatientHome() {
   setPatientNav(0);
   showScreen('patientScreen');
   await updatePatientHomeScreen();
-}
-
-async function showExercisesScreen() {
-  const [protocols, allSessions] = currentUser
-    ? await Promise.all([getProtocols(currentUser.email), getPatientSessions(currentUser.email)])
-    : [[], []];
-  const inner = document.getElementById('exercisesScreenInner');
-  if (!inner) return;
-
-  if (protocols.length === 0) {
-    inner.innerHTML = `
-      <div class="rd-empty">
-        <p class="rd-empty-title">${t('ex.emptyTitle')}</p>
-        <p class="rd-empty-sub">${t('ex.emptySub')}</p>
-      </div>`;
-    const _exSub = document.getElementById('exSubtitle');
-    if (_exSub) _exSub.textContent = '';
-    showScreen('exercisesScreen');
-    return;
-  }
-
-  // Count today's completed sets per protocolId
-  const today = new Date().toDateString();
-  const doneById = {};
-  allSessions
-    .filter(s => s.protocolId && new Date(s.date).toDateString() === today)
-    .forEach(s => { 
-      if (s.setData && s.setData.length > 0) {
-        doneById[s.protocolId] = (doneById[s.protocolId] || 0) + s.setData.length;
-      } else {
-        doneById[s.protocolId] = (doneById[s.protocolId] || 0) + 1;
-      }
-    });
-
-  _exercisesProtocols = protocols;
-  _exercisesDoneById = doneById;
-
-  const _exSub = document.getElementById('exSubtitle');
-  if (_exSub) _exSub.textContent = t('ex.assignedByTherapist');
-
-  const EXS_COLLAPSED_MAX = 3;
-  const chevron = '<svg class="rd-ex-chevron" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>';
-  const cards = protocols.map((p, i) => {
-    const doneSets = doneById[p.id] || 0;
-    const totalSetsNeeded = dailySetTarget(p);
-    const isDone = doneSets >= totalSetsNeeded;
-    const badge = isDone ? `<span class="rd-ex-badge done">${t('ex.done')}</span>`
-      : doneSets > 0 ? `<span class="rd-ex-badge partial">${doneSets}/${totalSetsNeeded}</span>` : '';
-    const meta = t('ex.repsSets', { reps: p.reps, sets: p.sets, freq: getFrequencyLabel(p) });
-    const nameHtml = `<div class="rd-ex-name">${escapeHtml(exName(p.exerciseType, p.exerciseName))}${badge}</div>`;
-    if (p.demoVideoUrl) {
-      return `<div class="rd-ex-card" onclick="startSessionByIndex(${i})">
-        <div class="rd-ex-thumb"><div class="rd-ex-play"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></div><span class="rd-ex-duration">${t('ex.demo')}</span></div>
-        <div class="rd-ex-row"><div class="rd-ex-body">${nameHtml}<div class="rd-ex-meta">${meta}</div></div>${chevron}</div>
-      </div>`;
-    }
-    return `<div class="rd-ex-card" onclick="startSessionByIndex(${i})">
-      <div class="rd-ex-row"><div class="rd-ex-noicon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 16v1a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2"/><path d="M10 5H14a2 2 0 0 1 2 2v3.34l1 1L23 7v10"/><line x1="1" y1="1" x2="23" y2="23"/></svg></div><div class="rd-ex-body">${nameHtml}<div class="rd-ex-meta">${meta} · ${t('ex.noDemo')}</div></div>${chevron}</div>
-    </div>`;
-  });
-  const showToggle = protocols.length > EXS_COLLAPSED_MAX + 1;
-  inner.innerHTML = `<div id="exsList">
-    ${cards.map((c, i) => showToggle && i >= EXS_COLLAPSED_MAX ? c.replace('class="rd-ex-card', 'class="rd-ex-card rd-ex-hidden') : c).join('')}
-  </div>
-  ${showToggle ? `<button class="rd-toggle-btn" onclick="toggleExerciseList()">${t('ex.showAll', { n: protocols.length })}</button>` : ''}`;
-
-  showScreen('exercisesScreen');
-}
-
-function toggleExerciseList() {
-  const list = document.getElementById('exsList');
-  const btn = document.querySelector('.rd-toggle-btn');
-  if (!list || !btn) return;
-  const hidden = list.querySelectorAll('.rd-ex-hidden');
-  if (hidden.length) {
-    hidden.forEach(el => el.classList.remove('rd-ex-hidden'));
-    btn.textContent = t('ex.showLess');
-  } else {
-    list.querySelectorAll('.rd-ex-card').forEach((el, i) => { if (i >= 3) el.classList.add('rd-ex-hidden'); });
-    btn.textContent = t('ex.showAll', { n: list.querySelectorAll('.rd-ex-card').length });
-  }
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
@@ -7236,6 +7120,11 @@ async function dismissSummary() {
   await initSetTracker();
   showScreen('patientScreen');
   await updatePatientHomeScreen();
+}
+
+async function dismissSummaryToNext() {
+  document.getElementById('sessionSummaryOverlay').style.display = 'none';
+  await startScanSession();
 }
 
 async function dismissSummaryToProgress() {
@@ -9980,7 +9869,7 @@ function maybeStartTutorial() {
   const active = document.querySelector('.screen.active');
   const onMainScreen = currentRole === 'therapist'
     ? active?.id === 'therapistScreen'
-    : ['patientScreen', 'exercisesScreen', 'progressScreen'].includes(active?.id);
+    : ['patientScreen', 'progressScreen'].includes(active?.id);
   if (!onMainScreen) return;
   _tutAutoStartAttempted = true;
   setTimeout(() => {
@@ -10032,12 +9921,12 @@ Object.assign(window, {
   showExerciseDetail, dismissExerciseDetail,
 
   // Patient flows
-  startScanSession, startSessionWithProtocol, startSessionByIndex, showPatientHome, showExercisesScreen,
-  showProgressScreen, openPatientMessaging, sendMessageFromPatient, toggleMsgSend, toggleExerciseList,
+  startScanSession, startSessionWithProtocol, startSessionByIndex, showPatientHome,
+  showProgressScreen, openPatientMessaging, sendMessageFromPatient, toggleMsgSend,
   deleteMyAccount, disconnectFromTherapist, disconnectPatient,
 
   // Camera session
-  flipCamera, advanceSet, skipRest, completeSessionEarly, dismissSummary, dismissSummaryToProgress,
+  flipCamera, advanceSet, skipRest, completeSessionEarly, dismissSummary, dismissSummaryToNext, dismissSummaryToProgress,
   openVideoModal, openSessionVideo, closeVideoModal, downloadSessionVideo,
 
   // Therapist panel

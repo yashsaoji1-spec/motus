@@ -1858,7 +1858,6 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .proto-range-ext { font-weight: 600; color: #16a34a; }
 .proto-require-note { font-size: 0.75rem; color: var(--accent); font-weight: 600; margin-top: 4px; padding-top: 4px; border-top: 1px solid rgba(0,94,184,0.15); }
 /* ── My Exercises ──────────────────────────────────────────────────── */
-#exercisesScreen { flex-direction: column; align-items: center; padding: 0; }
 .ex-container { width: 100%; max-width: 480px; }
 .ex-header { margin-bottom: var(--space-4); position: relative; }
 .ex-title { font-size: 1.3rem; font-weight: 700; color: var(--text); margin: 0; }
@@ -5109,7 +5108,6 @@ body:has(#manualCamScreen.active) {
 }
 
 /* ── My Exercises screen (exs-*) ────────────────────────────────────────── */
-#exercisesScreen { background: var(--bg); flex-direction: column; min-height: 100vh; min-height: 100dvh; align-items: stretch; }
 .exs-container {
   max-width: var(--max-content); margin: 0 auto;
   padding: var(--space-8) var(--space-6); width: 100%;
@@ -6976,24 +6974,9 @@ body:has(#manualCamScreen.active) {
 .rd-back-sq:active { background: var(--rd-divider); }
 .rd-screen-title { font-size: calc(22px * var(--font-scale)); font-weight: 700; color: var(--rd-ink); margin: 0; }
 .rd-screen-sub { font-size: calc(14px * var(--font-scale)); color: var(--rd-text2); margin: 1px 0 0; }
-.rd-ex-card { background: var(--rd-card); border: 1px solid var(--rd-card-border); border-radius: var(--radius-xl); overflow: hidden; margin-bottom: 16px; cursor: pointer; }
-.rd-ex-thumb { position: relative; aspect-ratio: 16 / 8; background: var(--rd-session-dark); display: flex; align-items: center; justify-content: center; }
-.rd-ex-play { width: 52px; height: 52px; border-radius: 50%; background: var(--rd-teal-tint); display: flex; align-items: center; justify-content: center; color: var(--rd-teal); }
-.rd-ex-duration { position: absolute; right: 12px; bottom: 12px; background: rgba(13,22,20,0.85); color: #fff; font-size: calc(12px * var(--font-scale)); font-weight: 700; padding: 4px 9px; border-radius: 8px; }
-.rd-ex-row { display: flex; align-items: center; gap: 12px; padding: 14px 16px; }
-.rd-ex-noicon { width: 44px; height: 44px; border-radius: 10px; background: var(--rd-divider); display: flex; align-items: center; justify-content: center; color: var(--rd-muted); flex-shrink: 0; }
-.rd-ex-body { flex: 1; min-width: 0; }
-.rd-ex-name { font-size: calc(17px * var(--font-scale)); font-weight: 700; color: var(--rd-ink); }
-.rd-ex-meta { font-size: calc(14px * var(--font-scale)); color: var(--rd-text2); margin-top: 2px; }
-.rd-ex-chevron { color: var(--rd-muted); flex-shrink: 0; }
-.rd-ex-badge { display: inline-block; margin-left: 8px; font-size: calc(12px * var(--font-scale)); font-weight: 700; padding: 2px 8px; border-radius: var(--radius-full); }
-.rd-ex-badge.done { background: var(--rd-teal-tint); color: var(--rd-teal); }
-.rd-ex-badge.partial { background: var(--rd-warn-fill); color: var(--rd-warn-text); }
-.rd-toggle-btn { width: 100%; min-height: 48px; background: none; border: none; color: var(--rd-teal); font-family: var(--rd-font); font-weight: 700; font-size: calc(15px * var(--font-scale)); cursor: pointer; }
 .rd-empty { text-align: center; padding: 48px 20px; }
 .rd-empty-title { font-size: calc(18px * var(--font-scale)); font-weight: 700; color: var(--rd-ink); margin: 0 0 6px; }
 .rd-empty-sub { font-size: calc(15px * var(--font-scale)); color: var(--rd-text2); margin: 0; }
-.rd-ex-hidden { display: none; }
 
 /* ── Log-the-set sheet (2l) ───────────────────────────────────────────────── */
 .pt-bottom-sheet.rd-sheet {

@@ -366,24 +366,6 @@
 </div>
 
 <!-- ═══════════════════════════════════════════════════════
-     MY EXERCISES SCREEN
-═══════════════════════════════════════════════════════ -->
-<div id="exercisesScreen" class="screen patient-scope">
-  <div class="rd-screen">
-    <div class="rd-screen-header">
-      <button class="rd-back-sq" aria-label="Back" onclick="showScreen('patientScreen')">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
-      </button>
-      <div>
-        <h1 class="rd-screen-title" data-i18n="ex.myExercises">My Exercises</h1>
-        <p class="rd-screen-sub" id="exSubtitle"></p>
-      </div>
-    </div>
-    <div id="exercisesScreenInner"></div>
-  </div>
-</div>
-
-<!-- ═══════════════════════════════════════════════════════
      CAMERA SCREEN  (patient session)
 ═══════════════════════════════════════════════════════ -->
 <div id="cameraScreen" class="screen patient-scope">
@@ -904,8 +886,9 @@
       </div>
     </div>
     <span id="summaryMaxROM" hidden></span>
-    <button class="rd-done-primary" onclick="dismissSummary()" data-i18n="done.backHome">Back to Home</button>
-    <button class="rd-done-secondary" onclick="dismissSummaryToProgress()" data-i18n="done.seeProgress">See My Progress</button>
+    <button class="rd-done-primary" id="summaryNextBtn" onclick="dismissSummaryToNext()" hidden></button>
+    <button class="rd-done-primary" id="summaryHomeBtn" onclick="dismissSummary()" data-i18n="done.backHome">Back to Home</button>
+    <button class="rd-done-secondary" id="summaryProgressBtn" onclick="dismissSummaryToProgress()" data-i18n="done.seeProgress">See My Progress</button>
   </div>
 </div>
 
