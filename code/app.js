@@ -204,7 +204,7 @@ const I18N = {
     'home.continueSession': 'Continue Session',
     'home.startSession': 'Start Session',
     'home.thisWeek': 'Days exercised',
-    'home.painIs': 'Pain is',
+    'home.painIs': 'Pain last time',
     'home.connectTherapist': 'Connect to a therapist',
     'home.messageTherapist': 'Message your therapist',
     'home.message': 'Message',
@@ -2628,38 +2628,19 @@ async function updatePatientHomeScreen() {
   // Stats row
   const sevenDaysAgo = new Date(Date.now() - 7 * 86400000);
   const recent7 = sessions.filter(s => new Date(s.date) > sevenDaysAgo);
-  const adhResult = calcCompliance(sessions, protocols, 0, { nameFn: exName });
-  const adherencePct = adhResult.overall;
-  const _avgPain7dNum = avgPainOf(recent7);
-  const avgPain7d = _avgPain7dNum === null ? null : _avgPain7dNum.toFixed(1);
-  // Compute prior week stats for delta
-  const priorAdhResult = calcCompliance(sessions, protocols, 1, { nameFn: exName });
-  const priorAdh = priorAdhResult.overall;
-  const adhDelta = adherencePct - priorAdh;
-  const fourteenDaysAgo = new Date(Date.now() - 14 * 86400000);
-  const priorWeek = sessions.filter(s => { const d = new Date(s.date); return d > fourteenDaysAgo && d <= sevenDaysAgo; });
-  const _priorPainNum = avgPainOf(priorWeek);
-  const priorPain = _priorPainNum === null ? null : _priorPainNum.toFixed(1);
-  const painDelta = (avgPain7d !== null && priorPain !== null) ? (parseFloat(avgPain7d) - parseFloat(priorPain)).toFixed(1) : null;
-
-  const adherenceEl = document.getElementById('ptStatAdherence');
-  const avgPainEl = document.getElementById('ptStatAvgPain');
-  const adhDeltaEl = document.getElementById('ptStatAdherenceDelta');
-  const painDeltaEl = document.getElementById('ptStatAvgPainDelta');
   // "This week" = distinct active days in the last 7 (design 2h: "5 of 7 days")
+  const adherenceEl = document.getElementById('ptStatAdherence');
   const daysThisWeek = new Set(recent7.map(s => new Date(s.date).toDateString())).size;
   if (adherenceEl) adherenceEl.textContent = sessions.length ? t('home.daysOfWeek', { n: daysThisWeek }) : '\u2014';
-  // Worded pain trend (redesign D-1): direction, never a bare number
-  let painWord = '\u2014', painClass = '';
-  if (avgPain7d !== null && painDelta !== null) {
-    const d = parseFloat(painDelta);
-    if (d <= -0.3)      { painWord = t('home.painDown');   painClass = 'teal'; }
-    else if (d >= 0.3)  { painWord = t('home.painUp'); }
-    else                { painWord = t('home.painSteady'); painClass = 'teal'; }
+  // The last session's own number. This used to compare weekly averages, which told
+  // a patient "Going down" the day after they logged 8 out of 10. The trend is on
+  // the Progress screen, next to the numbers it comes from.
+  const avgPainEl = document.getElementById('ptStatAvgPain');
+  const lastPain = sessions.length ? sessionPainValue(sessions[sessions.length - 1]) : null;
+  if (avgPainEl) {
+    avgPainEl.textContent = lastPain === null ? '\u2014' : `${Math.round(lastPain)} out of 10`;
+    avgPainEl.className = 'rd-stat-big';
   }
-  // No prior week means there is no trend to report. Saying "steady" here would
-  // assert a comparison that was never computed — leave the dash.
-  if (avgPainEl) { avgPainEl.textContent = painWord; avgPainEl.className = 'rd-stat-big ' + painClass; }
 
   // Hidden stub (completionStatus preserved for legacy code paths)
   const planCard = document.getElementById('todaysPlanCard');
