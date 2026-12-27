@@ -16,7 +16,6 @@ export const SCREENS: { id: string; persona: string }[] = [
   { id: 'pendingScreen',       persona: 'pending@demo.test' },
   { id: 'connectScreen',       persona: 'patient1@demo.test' },
   { id: 'patientScreen',       persona: 'patient1@demo.test' },
-  { id: 'exercisesScreen',     persona: 'patient2@demo.test' },
   { id: 'manualCamScreen',     persona: 'patient1@demo.test' },
   { id: 'progressScreen',      persona: 'patient1@demo.test' },
   { id: 'messagingScreen',     persona: 'patient1@demo.test' },

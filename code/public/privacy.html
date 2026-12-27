@@ -46,7 +46,7 @@
   -->
 
   <h1>Privacy Policy</h1>
-  <p class="meta">Last updated: April 12, 2026</p>
+  <p class="meta">Last updated: December 27, 2026</p>
 
   <p>Motus Medicine ("we," "our," or "us") operates a physical rehabilitation platform that connects patients with licensed therapists. This Privacy Policy explains how we collect, use, disclose, and protect your information, including Protected Health Information (PHI) as defined under HIPAA.</p>
 
@@ -56,9 +56,9 @@
   <p>We collect the following categories of information:</p>
   <ul>
     <li><strong>Account data:</strong> name, email address, account type (patient or therapist), and password (stored as a hashed credential by Firebase Authentication)</li>
-    <li><strong>Health information (PHI):</strong> session videos recorded during exercise sessions, pain scores (1–10 scale), exercise compliance data (reps, sets, range of motion), and therapist-assigned rehabilitation protocols</li>
+    <li><strong>Health information (PHI):</strong> session videos recorded during exercise sessions, pain scores (0–10 scale), notes you add to a set, exercise data (reps and sets), and therapist-assigned rehabilitation protocols</li>
     <li><strong>Communication data:</strong> messages exchanged between patients and their assigned therapist within the platform</li>
-    <li><strong>Therapist-patient relationship:</strong> the clinic code linking a patient to their therapist</li>
+    <li><strong>Therapist-patient relationship:</strong> the invite code linking a patient to their therapist</li>
     <li><strong>Usage data:</strong> session timestamps and app activity logs used for service operation and debugging</li>
   </ul>
   <p>We do not collect payment information, Social Security numbers, insurance information, or diagnostic codes.</p>
@@ -69,9 +69,9 @@
     <li>Provide the Motus Medicine platform: enabling therapists to assign exercise protocols and monitor patient progress</li>
     <li>Facilitate communication between patients and their assigned therapist</li>
     <li>Display session history and compliance data to the patient's assigned therapist</li>
-    <li>Send account-related notifications (password resets, session reminders)</li>
+    <li>Send account-related notifications (email verification, password resets)</li>
     <li>Improve the reliability and performance of our service</li>
-    <li>Comply with applicable law, including HIPAA</li>
+    <li>Comply with applicable law</li>
   </ul>
   <p>We do not sell your personal information or PHI to third parties. We do not use health data for advertising purposes.</p>
 
@@ -79,24 +79,25 @@
   <p>Your information is shared only in the following circumstances:</p>
   <ul>
     <li><strong>With your therapist:</strong> your session videos, pain scores, exercise compliance data, and messages are visible to your assigned therapist as the core function of the service</li>
-    <li><strong>With service providers (Business Associates):</strong> we use the following sub-processors who handle PHI under Business Associate Agreements:
+    <li><strong>With the service provider that stores your data:</strong>
       <ul>
-        <li>Google Firebase (Cloud Firestore, Firebase Authentication, Firebase Hosting) — <a href="https://firebase.google.com/support/privacy" target="_blank" rel="noopener">Privacy Policy</a></li>
-        <li>Cloudinary (video storage and delivery) — <a href="https://cloudinary.com/privacy" target="_blank" rel="noopener">Privacy Policy</a></li>
+        <li>Google Firebase (Cloud Firestore, Firebase Authentication, Firebase Hosting, Cloud Storage for videos) — <a href="https://firebase.google.com/support/privacy" target="_blank" rel="noopener">Privacy Policy</a></li>
       </ul>
     </li>
+    <li><strong>With other service providers:</strong> Resend, which delivers our verification emails and receives your email address to do so, and Sentry, which receives app error reports with email addresses removed</li>
     <li><strong>As required by law:</strong> if compelled by a valid court order, subpoena, or government request, or to prevent serious harm</li>
   </ul>
 
   <h2>4. Data Retention</h2>
   <ul>
-    <li><strong>Session and message videos:</strong> retained no longer than needed to support your care. You can remove your videos at any time by deleting your account (Settings &rarr; Delete Account). We are rolling out automated time-based deletion (a 30-day limit for session videos and a 7-day limit for message videos).</li>
+    <li><strong>Session videos:</strong> deleted automatically after 30 days. You can remove them sooner by deleting your account (Settings &rarr; Delete Account).</li>
+    <li><strong>Messages:</strong> deleted automatically after 14 days.</li>
     <li><strong>Account and health records:</strong> retained while your account is active; removed when you delete your account (see Section 6).</li>
-    <li><strong>Audit logs:</strong> retained for 6 years as required by HIPAA.</li>
+    <li><strong>Audit logs:</strong> kept after your account is deleted.</li>
   </ul>
 
-  <h2>5. HIPAA Compliance</h2>
-  <p>Motus Medicine handles Protected Health Information (PHI) as defined under the Health Insurance Portability and Accountability Act (HIPAA). We implement administrative, physical, and technical safeguards required by the HIPAA Security Rule to protect the confidentiality, integrity, and availability of electronic PHI (ePHI).</p>
+  <h2>5. HIPAA</h2>
+  <p>Motus Medicine is built with patient privacy in mind, and the formal HIPAA compliance work isn't finished.</p>
   <p>For a full description of your rights with respect to your health information, please review our <a href="/hipaa-npp">Notice of Privacy Practices</a>.</p>
 
   <h2>6. Your Rights</h2>
@@ -116,7 +117,7 @@
     <li>All data transmitted over TLS (HTTPS)</li>
     <li>Firebase Security Rules restricting data access to authorized users only</li>
     <li>Firebase App Check (being rolled out) to help block unauthorized and automated API access</li>
-    <li>Automatic session timeout after 30 minutes of inactivity</li>
+    <li>Automatic session timeout after 20 minutes of inactivity</li>
     <li>Content Security Policy headers on all served pages</li>
   </ul>
   <p>No system is perfectly secure. If you believe your account has been compromised, contact us immediately at <a href="mailto:privacy@motusmedicine.com">privacy@motusmedicine.com</a>.</p>

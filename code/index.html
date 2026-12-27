@@ -75,7 +75,6 @@
       </div>
       <button class="rd-btn-primary" id="loginBtn" onclick="handleLogin()" data-i18n="auth.signIn" style="margin-top:6px">Sign In</button>
       <button class="rd-link-btn" onclick="showScreen('forgotScreen')" data-i18n="auth.forgotPassword">I forgot my password</button>
-      <button class="rd-link-btn" id="resendVerifyBtn" style="display:none;margin-top:0" onclick="resendVerification()" data-i18n="auth.resendVerify">Resend verification email</button>
       <div class="rd-auth-divider" data-i18n="auth.newToMotus">New to Motus?</div>
       <button class="rd-btn-outline" onclick="showScreen('signupScreen')" data-i18n="auth.createAccount">Create an Account</button>
       <div class="rd-lang-toggle" data-lang-toggle>
@@ -125,6 +124,27 @@
 </div>
 
 <!-- ═══════════════════════════════════════════════════════
+     CONFIRM YOUR EMAIL
+═══════════════════════════════════════════════════════ -->
+<div id="verifyScreen" class="screen patient-scope">
+  <div class="rd-auth">
+    <div class="rd-auth-inner">
+      <div class="rd-badge-circle rd-badge-teal">
+        <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><polyline points="22 7 12 13 2 7"/></svg>
+      </div>
+      <h1 class="rd-auth-title">Check your email</h1>
+      <p class="rd-auth-sub">We sent a link to <strong id="verifyEmail"></strong>. Tap the link, then come back here.</p>
+      <div id="verifyError" class="rd-auth-error" style="display:none" aria-live="polite"></div>
+      <div id="verifySuccess" class="rd-auth-success" style="display:none" aria-live="polite"></div>
+      <button class="rd-btn-primary" id="verifyDoneBtn" onclick="checkEmailVerified()">I tapped the link</button>
+      <button class="rd-btn-outline rd-mt" id="verifyResendBtn" onclick="resendVerification()">Send it again</button>
+      <p class="rd-auth-legal">Can't find it? Look in your spam folder, and check that the address above is right.</p>
+      <button class="rd-link-btn" onclick="logout()">Use a different account</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════
      FORGOT PASSWORD
 ═══════════════════════════════════════════════════════ -->
 <div id="forgotScreen" class="screen patient-scope">
@@ -136,16 +156,12 @@
       <h1 class="rd-auth-title" data-i18n="forgot.title">Reset Password</h1>
       <p class="rd-auth-sub" data-i18n="forgot.sub">We'll send you a reset link</p>
       <div id="forgotError" class="rd-auth-error" style="display:none" aria-live="polite"></div>
-      <div id="forgotSuccess" class="rd-auth-success" style="display:none"></div>
+      <div id="forgotSuccess" class="rd-auth-success" style="display:none" aria-live="polite"></div>
       <div class="rd-field">
         <div class="rd-field-labelrow"><label class="rd-label" for="forgotEmail" data-i18n="forgot.emailAddress">Email address</label></div>
-        <input class="rd-input" type="email" id="forgotEmail" placeholder="you@example.com" data-i18n-ph="auth.emailPlaceholder" />
+        <input class="rd-input" type="email" id="forgotEmail" placeholder="you@example.com" data-i18n-ph="auth.emailPlaceholder" autocomplete="email" onkeydown="if(event.key==='Enter') handleForgot()" />
       </div>
-      <div class="rd-field" id="newPasswordField" style="display:none">
-        <div class="rd-field-labelrow"><label class="rd-label" for="forgotNewPassword" data-i18n="forgot.newPassword">New Password</label><button type="button" class="rd-show-btn" onclick="rdTogglePassword('forgotNewPassword', this)" data-i18n="auth.show">Show</button></div>
-        <input class="rd-input" type="password" id="forgotNewPassword" placeholder="Min. 8 characters" data-i18n-ph="signup.min8" />
-      </div>
-      <button class="rd-btn-primary rd-mt" id="forgotBtn" onclick="handleForgot()" data-i18n="forgot.findAccount">Find Account</button>
+      <button class="rd-btn-primary rd-mt" id="forgotBtn" onclick="handleForgot()" data-i18n="forgot.sendLink">Send reset link</button>
       <button class="rd-link-btn" onclick="showScreen('loginScreen')" data-i18n="forgot.backToSignIn">Back to sign in</button>
     </div>
   </div>
@@ -224,7 +240,7 @@
       </div>
       <h1 class="rd-auth-title" data-i18n="pending.title">Account Pending</h1>
       <p class="rd-auth-sub" data-i18n="pending.sub">Your therapist account is awaiting approval</p>
-      <p class="rd-body-text" data-i18n="pending.body">A clinic admin will review and approve your account. Check back soon.</p>
+      <p class="rd-body-text" data-i18n="pending.body">Motus checks every therapist account before it opens. Check back soon.</p>
       <button class="rd-btn-outline" onclick="logout()" data-i18n="pending.signOut">Sign Out</button>
     </div>
   </div>
@@ -259,10 +275,10 @@
         <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
       </div>
       <h1 class="rd-auth-title" data-i18n="connect.title">Connect to a Therapist</h1>
-      <p class="rd-auth-sub" data-i18n="connect.sub">Enter your clinic code to get started</p>
+      <p class="rd-auth-sub" data-i18n="connect.sub">Enter the invite code your therapist gave you</p>
       <div id="connectForm">
         <div class="rd-field">
-          <div class="rd-field-labelrow"><label class="rd-label" for="connectCode" data-i18n="connect.clinicCode">Clinic Code</label></div>
+          <div class="rd-field-labelrow"><label class="rd-label" for="connectCode" data-i18n="connect.clinicCode">Invite Code</label></div>
           <input type="text" id="connectCode" class="rd-code-input" placeholder="------" maxlength="6"
                  oninput="this.value=this.value.toUpperCase()"
                  onkeydown="if(event.key==='Enter') handleConnect()" />
@@ -331,12 +347,10 @@
       <div class="rd-stat-tile">
         <div class="rd-stat-eyebrow" data-i18n="home.thisWeek">This week</div>
         <div class="rd-stat-big" id="ptStatAdherence">—</div>
-        <span id="ptStatAdherenceDelta" hidden></span>
       </div>
       <div class="rd-stat-tile">
-        <div class="rd-stat-eyebrow" data-i18n="home.painIs">Pain is</div>
+        <div class="rd-stat-eyebrow" data-i18n="home.painIs">Pain last time</div>
         <div class="rd-stat-big teal" id="ptStatAvgPain">—</div>
-        <span id="ptStatAvgPainDelta" hidden></span>
       </div>
     </section>
 
@@ -368,107 +382,8 @@
 </div>
 
 <!-- ═══════════════════════════════════════════════════════
-     MY EXERCISES SCREEN
-═══════════════════════════════════════════════════════ -->
-<div id="exercisesScreen" class="screen patient-scope">
-  <div class="rd-screen">
-    <div class="rd-screen-header">
-      <button class="rd-back-sq" aria-label="Back" onclick="showScreen('patientScreen')">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
-      </button>
-      <div>
-        <h1 class="rd-screen-title" data-i18n="ex.myExercises">My Exercises</h1>
-        <p class="rd-screen-sub" id="exSubtitle"></p>
-      </div>
-    </div>
-    <div id="exercisesScreenInner"></div>
-  </div>
-</div>
-
-<!-- ═══════════════════════════════════════════════════════
      CAMERA SCREEN  (patient session)
 ═══════════════════════════════════════════════════════ -->
-<div id="cameraScreen" class="screen patient-scope">
-  <div class="cam-viewport">
-    <video id="patientVideo" autoplay playsinline muted aria-label="Camera preview"></video>
-    <canvas id="patientCanvas"></canvas>
-    <div id="calOverlay" class="cal-overlay" style="display:none;">
-      <svg class="cal-hand-guide" viewBox="0 0 200 280" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <path d="M100 20 C60 20 40 60 40 100 L40 180 C40 220 60 260 100 260 C140 260 160 220 160 180 L160 100 C160 60 140 20 100 20Z" stroke="rgba(255,255,255,0.25)" stroke-width="2" fill="none"/>
-        <line x1="70" y1="30" x2="70" y2="80" stroke="rgba(255,255,255,0.15)" stroke-width="1.5"/>
-        <line x1="90" y1="20" x2="90" y2="70" stroke="rgba(255,255,255,0.15)" stroke-width="1.5"/>
-        <line x1="110" y1="20" x2="110" y2="70" stroke="rgba(255,255,255,0.15)" stroke-width="1.5"/>
-        <line x1="130" y1="30" x2="130" y2="80" stroke="rgba(255,255,255,0.15)" stroke-width="1.5"/>
-      </svg>
-      <p class="cal-prompt">Position your hand in frame</p>
-      <p class="cal-hint" id="calHint" style="display:none;">Try moving your hand closer to the camera</p>
-    </div>
-    <div id="calError" class="cal-error" style="display:none;" aria-live="polite">
-      <p id="calErrorMsg">Camera unavailable — check permissions</p>
-      <button class="reset-btn" onclick="showScreen('patientScreen')">Go Back</button>
-    </div>
-    <button class="cam-hud-back" onclick="showScreen('patientScreen')">← Back</button>
-    <button id="flipCameraBtn" class="cam-flip-btn" onclick="flipCamera()" style="display:none;">
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="white" width="20" height="20"><path d="M20 5h-3.17L15 3H9L7.17 5H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm-5 11.5V14H9v2.5L5.5 13 9 9.5V12h6V9.5l3.5 3.5-3.5 3.5z"/></svg>
-    </button>
-    <div class="cam-hud-sets" id="setTracker"></div>
-    <div class="rep-overlay">
-      <div class="rep-count-row">
-        <span class="rep-number" id="repDisplay">0</span>
-        <span class="rep-target" id="repTargetDisplay">/ 10</span>
-      </div>
-    </div>
-    <div class="speed-warning" id="speedWarning">Slow down — control the movement</div>
-    <div id="recordingIndicator" class="recording-indicator" style="display:none;">
-      <span class="rec-dot"></span>
-      <span class="rec-label">REC</span>
-    </div>
-    <!-- TAM live display -->
-    <div id="tamDisplay" style="display:none; position:absolute; top:10px; right:10px; background:rgba(0,0,0,0.7); border:1px solid rgba(167,139,250,0.4); border-radius:10px; padding:6px 14px; z-index:10; pointer-events:none;">
-      <div style="font-size:0.6rem; color:#94a3b8; text-transform:uppercase; letter-spacing:1px;">TAM</div>
-      <div id="tamValue" style="font-size:1.4rem; font-weight:900; color:#a78bfa; font-family:'DM Mono',monospace;">0°</div>
-    </div>
-    <div id="congratsOverlay">
-      <h2>Great work!</h2>
-      <p>Set <strong id="currentSetDisplay">1</strong> of <strong id="totalSetsDisplay">3</strong> complete!</p>
-      <p class="congrats-reps-text"><strong id="targetDisplay">10</strong> reps completed</p>
-      <p id="allSetsComplete" class="congrats-all-sets">All sets complete for today!</p>
-      <p id="congratsRestLine" class="congrats-rest-line" style="display:none;">Resting — <strong id="congratsRestCount">30</strong>s left</p>
-      <p class="congrats-pain-prompt">How much pain are you in right now?</p>
-      <input type="range" min="1" max="10" value="5" id="painSliderCongrats" class="congrats-pain-slider" aria-label="Pain level 1 to 10" />
-      <p id="painValueCongrats" class="congrats-pain-value">5 / 10</p>
-      <button class="reset-btn" id="nextSetBtn" onclick="advanceSet()">Start Next Set</button>
-    </div>
-    <div id="restTimerOverlay" class="rest-timer-overlay" style="display:none;">
-      <p class="rest-timer-label">Rest Period</p>
-      <div id="restTimerCount" class="rest-timer-count">30</div>
-      <p class="rest-timer-sub">Next set starts automatically</p>
-      <div class="rest-timer-bar">
-        <div id="restTimerFill" class="rest-timer-fill"></div>
-      </div>
-      <button class="reset-btn rest-skip-btn" onclick="skipRest()">Skip Rest →</button>
-    </div>
-  </div>
-
-  <div class="cam-ctrl-card">
-    <div class="cam-ctrl-header">
-      <span class="cam-exercise-name" id="camExerciseName">Session</span>
-      <span class="cam-set-label" id="camSetLabel">Set 1 of 3</span>
-    </div>
-    <div id="mlStatusLine" class="cam-ml-status"></div>
-    <div id="repFeedback" class="cam-feedback"></div>
-    <div class="progress-bar-track">
-      <div class="progress-bar-fill" id="progressFill"></div>
-    </div>
-    <div class="cam-pain-strip">
-      <label class="cam-pain-label">Pain</label>
-      <input type="range" min="1" max="10" value="1" id="painSlider" aria-label="Pain level 1 to 10"
-             oninput="document.getElementById('painValue').textContent = this.value + ' / 10'" />
-      <span class="cam-pain-value" id="painValue">1 / 10</span>
-    </div>
-    <button class="cam-end-btn" onclick="completeSessionEarly()">End Session</button>
-  </div>
-</div>
 
 <!-- Manual Camera Screen (patient session without tracking) -->
 <div id="manualCamScreen" class="screen patient-scope mcam-screen">
@@ -486,7 +401,12 @@
 
     <div class="rd-rec-card">
       <div class="rd-rec-reps" id="manualCamTarget">10 reps</div>
-      <p class="rd-rec-prompt" id="manualCamPrompt" data-i18n="cam.recordHint">Tap record to open your camera. Film your set, then come back to log it.</p>
+      <p class="rd-rec-howto" id="manualCamHowTo" hidden></p>
+      <div class="rd-rec-note" id="manualCamNote" hidden>
+        <div class="rd-rec-note-label">Note from your therapist</div>
+        <div id="manualCamNoteText" style="white-space:pre-line"></div>
+      </div>
+      <p class="rd-rec-prompt" id="manualCamPrompt"></p>
       <div class="rd-rec-actions" id="manualCamBtns"></div>
     </div>
 
@@ -513,7 +433,7 @@
 <div id="setInputModal" class="pt-bottom-sheet-overlay patient-scope" style="display:none;">
   <!-- Hidden inputs read by manualCamSaveSet -->
   <input type="hidden" id="setInputReps" value="10" />
-  <input type="hidden" id="setInputPain" value="1" />
+  <input type="hidden" id="setInputPain" value="" />
 
   <div class="pt-bottom-sheet rd-sheet" onclick="event.stopPropagation()">
     <div class="pt-bottom-sheet-handle"></div>
@@ -542,7 +462,7 @@
     <div class="rd-sheet-card">
       <div class="rd-pain-head">
         <span class="rd-sheet-label" data-i18n="si.howMuchHurt">How much did it hurt?</span>
-        <span class="rd-pain-chip" id="siPainChip"><b id="siPainNum">0</b><span id="siPainWord">Not at all</span></span>
+        <span class="rd-pain-chip" id="siPainChip"><b id="siPainNum"></b><span id="siPainWord"></span></span>
       </div>
       <div id="siPainButtons" class="rd-pain-slider">
         <input type="range" id="siPainRange" class="rd-pain-input" min="0" max="10" step="1" value="0"
@@ -553,6 +473,8 @@
         <span data-i18n="si.painNone">No pain</span>
         <span data-i18n="si.painWorst">Worst pain</span>
       </div>
+      <button type="button" class="rd-pain-none" id="siNoPainBtn" onclick="siSelectPain(0)">It didn't hurt</button>
+      <div class="rd-pain-missing" id="siPainMissing" role="alert" hidden>Move the slider, or tap "It didn't hurt".</div>
       <span id="setInputPainVal" hidden></span><span id="siPainSeverity" hidden></span>
     </div>
 
@@ -573,26 +495,6 @@
 <!-- ═══════════════════════════════════════════════════════
      THERAPIST SCREEN
 ═══════════════════════════════════════════════════════ -->
-<!-- Nav drawer backdrop -->
-<div id="sidebarBackdrop" class="sidebar-backdrop" onclick="closeSidebar()"></div>
-
-<!-- Nav drawer -->
-<div id="therapistSidebar" class="nav-drawer">
-  <div class="nav-drawer-header">
-    <span class="nav-drawer-title">Menu</span>
-    <button class="sidebar-close-btn" onclick="closeSidebar()" title="Close" aria-label="Close menu">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-    </button>
-  </div>
-  <button class="nav-drawer-item" onclick="openProtocolLibrary()">
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
-    Exercise Library
-  </button>
-  <button class="nav-drawer-item" onclick="closeSidebar(); showSettingsScreen()">
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-    Settings
-  </button>
-</div>
 
 <div id="therapistScreen" class="screen therapist-scope">
   <!-- Dark nav rail (labeled) -->
@@ -730,151 +632,6 @@
 <!-- ═══════════════════════════════════════════════════════
      ML ANGLE TRAINER
 ═══════════════════════════════════════════════════════ -->
-<div id="mlTrainerScreen" class="screen therapist-scope">
-
-  <header class="sweep-header">
-    <button class="sweep-back-btn" onclick="mlTrainerBack()">← Back</button>
-    <span class="sweep-header-title">ML Angle Trainer</span>
-    <span class="sweep-header-spacer"></span>
-  </header>
-
-  <div class="calib-main">
-
-    <div class="calib-camera-col">
-      <div class="calib-camera-wrap sweep-camera-wrap" id="mlCameraWrap">
-        <div class="calib-scan-line"></div>
-        <video id="mlVideo" playsinline autoplay muted aria-label="Camera preview"></video>
-        <canvas id="mlCanvas"></canvas>
-        <div class="calib-overlay" id="mlOverlay">
-          <div class="calib-spinner"></div>
-          <div class="calib-overlay-text" id="mlOverlayMsg">LOADING MEDIAPIPE...</div>
-        </div>
-        <div class="sweep-track-dot" id="mlTrackDot"></div>
-        <button class="sweep-flip-btn" onclick="mlFlipCamera()">flip</button>
-      </div>
-    </div>
-
-    <div class="calib-right-col ml-right-col">
-
-      <!-- Joint selector -->
-      <div class="ml-joint-row">
-        <select id="mlJointSelect" class="ml-joint-select" onchange="mlOnJointChange()"></select>
-        <div class="ml-hand-toggle">
-          <button class="ml-hand-btn" id="mlHandBtnLeft"  onclick="mlSetHand('left')">LEFT</button>
-          <button class="ml-hand-btn" id="mlHandBtnRight" onclick="mlSetHand('right')">RIGHT</button>
-        </div>
-        <span class="ml-hand-label" id="mlHandLabel">—</span>
-      </div>
-
-      <!-- Session notes -->
-      <textarea id="mlSessionNotes" class="ml-notes" placeholder="Session notes (e.g. white male, 35, bedroom lighting)" maxlength="1000" oninput="mlSaveNotes()" rows="2"></textarea>
-
-
-      <!-- Angle comparison hero -->
-      <div class="ml-capture-panel">
-        <div class="ml-angle-block">
-          <div class="ml-angle-tag">MEDIAPIPE</div>
-          <div class="ml-angle-big" id="mlLiveAngle">—</div>
-        </div>
-        <div class="ml-vs">vs</div>
-        <div class="ml-angle-block ml-angle-block--true">
-          <div class="ml-angle-tag">GROUND TRUTH</div>
-          <div class="ml-angle-big ml-angle-big--true" id="mlSliderAngle">90°</div>
-        </div>
-        <div class="ml-slider-wrap">
-          <input type="range" min="-30" max="180" value="90" id="mlAngleSlider" class="ml-slider" aria-label="Joint angle in degrees" oninput="mlOnSlider(this.value)">
-          <div class="ml-slider-ticks">
-            <span>-30°</span><span>0°</span><span>45°</span><span>90°</span><span>135°</span><span>180°</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="ml-record-bar">
-        <button class="ml-record-start-btn" id="mlRecordStartBtn" onclick="mlStartRecording()">Start Recording</button>
-        <button class="ml-record-stop-btn"  id="mlRecordStopBtn"  onclick="mlStopRecording()" style="display:none">Stop Recording</button>
-        <div class="ml-record-status">
-          <span class="ml-rec-dot" id="mlRecordingIndicator" style="display:none"></span>
-          <span class="ml-rec-count-label">Captured</span>
-          <span class="ml-rec-count" id="mlRecordCount">0</span>
-        </div>
-      </div>
-
-      <div class="ml-undo-bar" id="mlUndoBar" style="display:none">
-        <span class="ml-undo-label" id="mlUndoLabel">Discard last recording</span>
-        <button class="ml-undo-btn" id="mlUndoBtn" onclick="mlUndoLastRecording()">Discard</button>
-      </div>
-
-      <div class="ml-clear-bar">
-        <button class="ml-clear-btn" onclick="mlClearJoint()">Clear all samples for this joint</button>
-      </div>
-
-      <!-- Coverage guidance -->
-      <div class="ml-coverage-card">
-        <div class="ml-coverage-header">
-          <span class="ml-coverage-title">ANGLE COVERAGE</span>
-          <div class="ml-coverage-next">
-            <span id="mlNextAngleLabel">Suggested: —</span>
-            <button class="ml-use-btn" id="mlUseBtn" onclick="mlUseSuggested()" disabled>Use</button>
-          </div>
-        </div>
-        <div class="ml-coverage-grid" id="mlCoverageGrid"></div>
-      </div>
-
-      <!-- Training -->
-      <div class="ml-train-card">
-        <button class="ml-train-btn" id="mlTrainBtn" onclick="trainMLModel()" disabled>Train Model</button>
-        <div class="ml-train-status" id="mlTrainStatus"></div>
-        <div class="ml-progress-wrap" id="mlProgressWrap" style="display:none">
-          <div class="ml-progress-bar" id="mlProgressBar"></div>
-        </div>
-      </div>
-
-      <!-- Sample stats -->
-      <div class="ml-stats-card" id="mlStatsCard">
-        <button class="ml-models-toggle" onclick="mlToggleStats()">
-          <span class="sweep-panel-title">SAMPLE COUNTS</span>
-          <span class="ml-models-chevron" id="mlStatsChevron">▸</span>
-        </button>
-        <div class="ml-stats-body" id="mlStatsBody" style="display:none">
-          <div class="ml-stat-row">
-            <span class="ml-stat-label" id="mlStatJointLabel">Samples for —</span>
-            <span class="ml-stat-val" id="mlStatJointCount">0</span>
-          </div>
-          <div class="ml-stat-row">
-            <span class="ml-stat-label">Total Samples</span>
-            <span class="ml-stat-val" id="mlStatTotal">0</span>
-          </div>
-        </div>
-      </div>
-
-      <!-- Trained models -->
-      <div class="ml-models-card" id="mlModelsCard">
-        <button class="ml-models-toggle" onclick="mlToggleModels()">
-          <span class="sweep-panel-title">TRAINED MODELS</span>
-          <span class="ml-models-chevron" id="mlModelsChevron">▸</span>
-        </button>
-        <div class="ml-models-body" id="mlModelsBody" style="display:none">
-          <div id="mlModelsList" class="ml-models-list">No models trained yet.</div>
-        </div>
-      </div>
-
-      <!-- Sample browser -->
-      <div class="ml-models-card" id="mlSamplesCard">
-        <button class="ml-models-toggle" onclick="mlToggleSamples()">
-          <span class="sweep-panel-title">SAMPLES</span>
-          <span class="ml-models-chevron" id="mlSamplesChevron">▸</span>
-        </button>
-        <div class="ml-models-body" id="mlSamplesBody" style="display:none">
-          <div id="mlSamplesList"></div>
-        </div>
-      </div>
-
-    </div>
-  </div>
-
-  <footer class="calib-footer">Motus ML Trainer — TensorFlow.js</footer>
-
-</div>
 
 <!-- ═══════════════════════════════════════════════════════
      SESSION SUMMARY OVERLAY
@@ -899,8 +656,9 @@
       </div>
     </div>
     <span id="summaryMaxROM" hidden></span>
-    <button class="rd-done-primary" onclick="dismissSummary()" data-i18n="done.backHome">Back to Home</button>
-    <button class="rd-done-secondary" onclick="dismissSummaryToProgress()" data-i18n="done.seeProgress">See My Progress</button>
+    <button class="rd-done-primary" id="summaryNextBtn" onclick="dismissSummaryToNext()" hidden></button>
+    <button class="rd-done-primary" id="summaryHomeBtn" onclick="dismissSummary()" data-i18n="done.backHome">Back to Home</button>
+    <button class="rd-done-secondary" id="summaryProgressBtn" onclick="dismissSummaryToProgress()" data-i18n="done.seeProgress">See My Progress</button>
   </div>
 </div>
 
@@ -932,16 +690,6 @@
   </div>
 </div>
 
-<div id="sheetBackdrop" class="sheet-backdrop" style="display:none;" onclick="dismissExerciseDetail()"></div>
-<div id="exerciseSheet" class="sheet" style="display:none;">
-  <div class="sheet-handle"></div>
-  <div class="sheet-content">
-    <h3 id="sheetExName" class="sheet-title"></h3>
-    <p id="sheetExRx" class="sheet-rx"></p>
-    <p id="sheetExNotes" class="sheet-notes"></p>
-    <button class="sheet-begin-btn" id="sheetBeginBtn">Begin Session</button>
-  </div>
-</div>
 <!-- Video playback modal (therapist session review) -->
 <div id="videoModal" class="modal-overlay" style="display:none;" onclick="if(event.target===this) closeVideoModal()">
   <div class="video-modal-box">
@@ -949,7 +697,7 @@
       <span class="video-modal-title">Session Recording</span>
       <div class="video-modal-actions">
         <button id="videoModalDownload" class="video-modal-dl-btn">↓ Download</button>
-        <button class="video-modal-close" onclick="closeVideoModal()" aria-label="Close video">x</button>
+        <button class="video-modal-close" onclick="closeVideoModal()" aria-label="Close video">×</button>
       </div>
     </div>
     <video id="videoModalPlayer" class="video-modal-player" controls playsinline aria-label="Session recording"></video>
@@ -976,19 +724,8 @@
     </div>
 
     <div class="sf-form" id="apmFormView">
-      <div id="bapPatientSection" style="display:none">
-        <div class="bap-patients-hdr">
-          <span class="sf-label">Assign to patients</span>
-          <label class="bap-select-all-label">
-            <input type="checkbox" id="bapSelectAll" onchange="bapToggleAll(this.checked)"> Select all
-          </label>
-        </div>
-        <input type="text" id="bapPatientSearch" class="apm-input" placeholder="Search patients…" oninput="bapFilterPatients(this.value)">
-        <div class="bap-patients-list" id="bapPatientsList"></div>
-      </div>
       <input type="hidden" id="apmExName">
       <input type="hidden" id="exerciseType" value="">
-      <div id="exerciseParamsSection" class="ep-container"></div>
 
       <section class="sf-group">
         <h3>Each time</h3>
@@ -1096,7 +833,7 @@
       <div class="apm-hdr-left">
         <div class="apm-hdr-title">Exercise Library</div>
       </div>
-      <button class="apm-close-btn" onclick="closeProtocolLibrary()" aria-label="Close">x</button>
+      <button class="apm-close-btn" onclick="closeProtocolLibrary()" aria-label="Close">×</button>
     </div>
     <div class="apm-body">
       <div class="apm-form-col">
@@ -1206,18 +943,7 @@
   </div>
 </div>
 
-<!-- MediaPipe + TensorFlow: disabled while ANGLE_TRACKING_ENABLED = false (restore when re-enabling)
-<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.20.0/dist/tf.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/mobilenet@2.1.0/dist/mobilenet.min.js"></script>
--->
 
-<!-- DOMPurify: sanitizes clinical-notes rich text before save/render -->
-<script defer src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"
-        integrity="sha384-+VfUPEb0PdtChMwmBcBmykRMDd+v6D/oFmB3rZM/puCMDYcIvF968OimRh4KQY9a"
-        crossorigin="anonymous"></script>
 
 <!-- Motus (Vite module) -->
 <script type="module" src="/app.js"></script>
@@ -1250,26 +976,18 @@
     <h1 class="rd-screen-title" data-i18n="set.title">Settings</h1>
   </div>
   <div class="settings-body">
-    <div id="settingsSavedModal" class="settings-saved-modal" style="display:none" role="dialog" aria-modal="true" aria-labelledby="settingsSavedModalTitle">
-      <div class="settings-saved-modal-box">
-        <div class="settings-saved-modal-title" id="settingsSavedModalTitle">Settings saved</div>
-        <div class="settings-saved-modal-sub">Your changes have been updated.</div>
-        <div class="settings-saved-modal-actions">
-          <button class="pt-btn-hero" onclick="settingsSavedGoHome()">Back to home</button>
-          <button class="pt-btn-outline" onclick="settingsSavedStay()">Keep editing</button>
-        </div>
-      </div>
-    </div>
-
     <!-- Profile section -->
     <div class="settings-section">
       <div class="settings-section-title" data-i18n="set.profile">Profile</div>
       <div class="settings-field">
         <label for="settingsName" data-i18n="set.name">Name</label>
-        <input type="text" id="settingsName" class="rd-input" maxlength="80" />
+        <input type="text" id="settingsName" class="rd-input" maxlength="80" autocomplete="name"
+               oninput="settingsNameChanged()" onkeydown="if(event.key==='Enter') saveSettings()" />
+        <button class="rd-btn-primary settings-save-btn" id="settingsSaveBtn" onclick="saveSettings()" hidden>Save name</button>
+        <div class="settings-status" id="settingsStatus" role="status"></div>
       </div>
       <div class="settings-field">
-        <label data-i18n="auth.email">Email</label>
+        <label for="settingsEmail" data-i18n="auth.email">Email</label>
         <input type="email" id="settingsEmail" class="rd-input" disabled />
       </div>
       <div class="settings-field" data-lang-toggle>
@@ -1289,22 +1007,38 @@
       </div>
     </div>
 
+    <!-- Privacy and security section -->
+    <div class="settings-section">
+      <div class="settings-section-title">Privacy and security</div>
+      <button class="settings-account-btn" id="changePwBtn" aria-expanded="false" aria-controls="changePwForm" onclick="toggleChangePassword()">Change password</button>
+      <form id="changePwForm" class="settings-pw-form" onsubmit="event.preventDefault(); changePassword()" hidden>
+        <label for="changePwCurrent">Current password</label>
+        <input type="password" id="changePwCurrent" class="rd-input" autocomplete="current-password" required />
+        <label for="changePwNew">New password (8 characters or more)</label>
+        <input type="password" id="changePwNew" class="rd-input" autocomplete="new-password" required />
+        <button class="rd-btn-primary settings-save-btn" id="changePwSave">Save new password</button>
+      </form>
+      <div class="settings-status" id="changePwStatus" role="status"></div>
+      <a class="settings-account-btn" href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>
+      <a class="settings-account-btn" href="/hipaa-npp" target="_blank" rel="noopener">Notice of Privacy Practices</a>
+      <a class="settings-account-btn" href="/tos" target="_blank" rel="noopener">Terms of Service</a>
+    </div>
+
     <!-- Help section -->
     <div class="settings-section">
       <div class="settings-section-title" data-i18n="set.help">Help</div>
       <button class="settings-account-btn" onclick="replayTutorial()" data-i18n="set.replayTutorial">Replay tutorial</button>
+      <a class="settings-account-btn" href="mailto:support@motusmedicine.com">Email support</a>
     </div>
 
     <!-- Account section -->
     <div class="settings-section">
       <div class="settings-section-title" data-i18n="set.account">Account</div>
       <button class="settings-account-btn" id="settingsDisconnectBtn" onclick="disconnectFromTherapist()" data-i18n="set.disconnect">Disconnect from therapist</button>
+      <button class="settings-account-btn" id="settingsDownloadBtn" onclick="downloadMyData()">Download my data</button>
       <button class="settings-account-btn settings-account-btn--danger" onclick="deleteMyAccount()" data-i18n="set.deleteAccount">Delete account</button>
       <button class="settings-account-btn" onclick="requestLogout()" data-i18n="set.signOut">Sign out</button>
     </div>
-  </div>
-  <div class="settings-footer">
-    <button class="pt-btn-hero" onclick="saveSettings()" data-i18n="set.save">Save</button>
   </div>
 </div>
 

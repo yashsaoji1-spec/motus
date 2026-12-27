@@ -49,7 +49,7 @@ async function run() {
       frequency: 'daily', assignedBy: 'therapist@demo.test', notes: 'Slow and steady.' }],
     demoWatched: [],
   });
-  // patient2: two protocol items → exercisesScreen
+  // patient2: two protocol items
   await db.doc('protocols/patient2@demo.test').set({
     items: [
       { id: 'p2a', exerciseType: 'fistMake', reps: 10, sets: 3, frequency: 'daily', assignedBy: 'therapist@demo.test' },

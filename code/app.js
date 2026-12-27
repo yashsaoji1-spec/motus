@@ -8,6 +8,7 @@ import firebase from 'firebase/compat/app';
 import 'firebase/compat/auth';
 import 'firebase/compat/firestore';
 import 'firebase/compat/app-check';
+import DOMPurify from 'dompurify';
 import { calcCompliance, localDayKey, dayKeyToDate } from './compliance.js';
 
 // ── Chart.js: loaded on demand (progress screen only) ──
@@ -66,9 +67,6 @@ if ('serviceWorker' in navigator) {
   });
 }
 
-// ── MediaPipe stays on CDN — accessed via window at call time (not init time)
-//    to avoid race conditions on mobile where CDN scripts may load slowly ──
-
 /* ══════════════════════════════════════════════════════════════════════════
    SECTION 0: INTERNATIONALIZATION (i18n)
    Patient-facing surface is bilingual (en/es). Static strings carry a
@@ -106,18 +104,6 @@ const I18N = {
     'auth.passwordPlaceholder': 'Password',
     'auth.showPassword': 'Show password',
     'auth.hidePassword': 'Hide password',
-    'auth.resendVerify': 'Resend verification email',
-    'auth.resending': 'Sending…',
-    'auth.verifySent': 'Verification email sent. Check your inbox (and spam).',
-    'auth.resendNeedCreds': 'Enter your email and password, then tap Resend.',
-    'auth.resendFailed': 'Could not resend. Check your email and password.',
-    'auth.alreadyVerified': 'Your email is already verified — just sign in.',
-    // Mail now sends from motusmedicine.com via Resend and lands in the inbox,
-    // so the earlier "it will likely be in spam" warning is wrong — it sent
-    // people hunting through spam for something already in front of them. Keep
-    // a light mention: a new sending domain still gets filtered occasionally.
-    'auth.signupCreated': 'Account created. Check your email to verify before signing in — if you don’t see it, check spam.',
-    'auth.verifyRequired': 'Please verify your email before signing in. Check your inbox, and spam if it’s not there.',
     // Email action handler (verify / reset)
     'action.loadingTitle': 'Just a moment…',
     'action.loadingSub': 'Confirming your request.',
@@ -158,7 +144,7 @@ const I18N = {
     'forgot.sub': "We'll send you a reset link",
     'forgot.emailAddress': 'Email address',
     'forgot.newPassword': 'New Password',
-    'forgot.findAccount': 'Find Account',
+    'forgot.sendLink': 'Send reset link',
     'forgot.backToSignIn': 'Back to sign in',
     // Consent
     'consent.title': 'Before we begin',
@@ -177,7 +163,7 @@ const I18N = {
     // Pending
     'pending.title': 'Account Pending',
     'pending.sub': 'Your therapist account is awaiting approval',
-    'pending.body': 'A clinic admin will review and approve your account. Check back soon.',
+    'pending.body': 'Motus checks every therapist account before it opens. Check back soon.',
     'pending.signOut': 'Sign Out',
     // Connect
     'connect.title': 'Connect to a Therapist',
@@ -202,9 +188,8 @@ const I18N = {
     'home.goodMorning': 'Good morning',
     'home.todaysPlan': "Today's plan",
     'home.continueSession': 'Continue Session',
-    'home.startSession': 'Start Session',
     'home.thisWeek': 'Days exercised',
-    'home.painIs': 'Pain is',
+    'home.painIs': 'Pain last time',
     'home.connectTherapist': 'Connect to a therapist',
     'home.messageTherapist': 'Message your therapist',
     'home.message': 'Message',
@@ -232,16 +217,6 @@ const I18N = {
     'home.yourTherapist': 'Your Therapist',
     'home.weekOf': 'Week of {date}',
     // Exercises
-    'ex.myExercises': 'My Exercises',
-    'ex.assignedByTherapist': 'Assigned by your therapist',
-    'ex.demo': 'Demo',
-    'ex.noDemo': 'no demo video yet',
-    'ex.emptyTitle': 'No exercises yet',
-    'ex.emptySub': 'Your therapist will assign your plan.',
-    'ex.repsSets': '{reps} reps × {sets} sets · {freq}',
-    'ex.showAll': 'Show all {n} exercises',
-    'ex.showLess': 'Show less',
-    'ex.done': 'Done',
     'prog.title': 'My Progress',
     'prog.emptyTitle': 'No progress yet',
     'prog.emptySub': 'Complete your first session to start tracking progress.',
@@ -266,13 +241,12 @@ const I18N = {
     'prog.painAfter': 'Pain after exercise',
     'prog.downFrom': 'down from',
     'prog.upFrom': 'up from',
-    'prog.summaryChange': 'You report <b>{now}</b> now, {dir} <b>{prev}</b> a month ago.',
-    'prog.summarySteady': 'You report <b>{now}</b> now.',
+    'prog.summaryChange': 'You averaged <b>{now}</b> this week, {dir} <b>{prev}</b> a month ago.',
+    'prog.summarySteady': 'You averaged <b>{now}</b> this week.',
     // Session / camera
     'cam.exercise': 'Exercise',
     'cam.readyForSet': 'Ready for set {cur} of {total} · tap record to start',
     'cam.recordTitle': 'Record your set',
-    'cam.recordHint': 'Squeeze slowly, then release. Count out loud if it helps.',
     'cam.setNofM': 'Set {n} of {m}',
     'cam.nReps': '{n} reps',
     'cam.cameraWillOpen': 'Your camera will open. Film your set, then come back here to log it.',
@@ -386,7 +360,6 @@ const I18N = {
     'set.disconnect': 'Disconnect from therapist',
     'set.deleteAccount': 'Delete account',
     'set.signOut': 'Sign out',
-    'set.save': 'Save',
     // Destructive-action confirm modal
     'confirm.title': 'Are you sure?',
     'confirm.cancel': 'Cancel',
@@ -417,14 +390,6 @@ const I18N = {
     'auth.passwordPlaceholder': 'Contraseña',
     'auth.showPassword': 'Mostrar contraseña',
     'auth.hidePassword': 'Ocultar contraseña',
-    'auth.resendVerify': 'Reenviar correo de verificación',
-    'auth.resending': 'Enviando…',
-    'auth.verifySent': 'Correo de verificación enviado. Revisa tu bandeja (y spam).',
-    'auth.resendNeedCreds': 'Ingresa tu correo y contraseña, luego toca Reenviar.',
-    'auth.resendFailed': 'No se pudo reenviar. Verifica tu correo y contraseña.',
-    'auth.alreadyVerified': 'Tu correo ya está verificado: inicia sesión.',
-    'auth.signupCreated': 'Cuenta creada. Revisa tu correo para verificarla antes de iniciar sesión; si no lo ves, revisa la carpeta de spam.',
-    'auth.verifyRequired': 'Verifica tu correo antes de iniciar sesión. Revisa tu bandeja de entrada y, si no está ahí, la carpeta de spam.',
     // Email action handler (verify / reset)
     'action.loadingTitle': 'Un momento…',
     'action.loadingSub': 'Confirmando tu solicitud.',
@@ -463,7 +428,7 @@ const I18N = {
     'forgot.sub': 'Te enviaremos un enlace para restablecerla',
     'forgot.emailAddress': 'Correo electrónico',
     'forgot.newPassword': 'Nueva contraseña',
-    'forgot.findAccount': 'Buscar cuenta',
+    'forgot.sendLink': 'Enviar enlace',
     'forgot.backToSignIn': 'Volver a iniciar sesión',
     'consent.title': 'Antes de comenzar',
     'consent.sub': 'Lee y acepta para continuar',
@@ -480,7 +445,7 @@ const I18N = {
     'consent.questions': '¿Preguntas? Escribe a',
     'pending.title': 'Cuenta pendiente',
     'pending.sub': 'Tu cuenta de terapeuta está esperando aprobación',
-    'pending.body': 'Un administrador de la clínica revisará y aprobará tu cuenta. Vuelve pronto.',
+    'pending.body': 'Motus revisa cada cuenta de terapeuta antes de activarla. Vuelve pronto.',
     'pending.signOut': 'Cerrar sesión',
     'connect.title': 'Conéctate con un terapeuta',
     'connect.sub': 'Ingresa el código de tu clínica para empezar',
@@ -503,7 +468,6 @@ const I18N = {
     'home.goodMorning': 'Buenos días',
     'home.todaysPlan': 'Plan de hoy',
     'home.continueSession': 'Continuar sesión',
-    'home.startSession': 'Comenzar sesión',
     'home.thisWeek': 'Días con ejercicio',
     'home.painIs': 'El dolor está',
     'home.connectTherapist': 'Conéctate con un terapeuta',
@@ -532,16 +496,6 @@ const I18N = {
     'home.avgPain': 'DOLOR PROM.',
     'home.yourTherapist': 'Tu terapeuta',
     'home.weekOf': 'Semana del {date}',
-    'ex.myExercises': 'Mis ejercicios',
-    'ex.assignedByTherapist': 'Asignado por tu terapeuta',
-    'ex.demo': 'Demo',
-    'ex.noDemo': 'aún sin video',
-    'ex.emptyTitle': 'Aún no hay ejercicios',
-    'ex.emptySub': 'Tu terapeuta asignará tu plan.',
-    'ex.repsSets': '{reps} reps × {sets} series · {freq}',
-    'ex.showAll': 'Ver los {n} ejercicios',
-    'ex.showLess': 'Ver menos',
-    'ex.done': 'Hecho',
     'prog.title': 'Mi progreso',
     'prog.emptyTitle': 'Aún no hay progreso',
     'prog.emptySub': 'Completa tu primera sesión para empezar a ver tu progreso.',
@@ -598,7 +552,6 @@ const I18N = {
     'si.saveOneLeft': 'Guardar · queda 1 serie',
     'si.saveFinish': 'Guardar · terminar',
     'cam.recordTitle': 'Graba tu serie',
-    'cam.recordHint': 'Toca grabar para abrir tu cámara. Graba tu serie y vuelve para registrarla.',
     'cam.recordSet': 'Grabar serie',
     'cam.watchDemo': 'Ver demostración',
     'cam.logWithoutVideo': 'Registrar sin video',
@@ -679,7 +632,6 @@ const I18N = {
     'set.disconnect': 'Desconectar del terapeuta',
     'set.deleteAccount': 'Eliminar cuenta',
     'set.signOut': 'Cerrar sesión',
-    'set.save': 'Guardar',
     // Destructive-action confirm modal
     'confirm.title': '¿Estás seguro?',
     'confirm.cancel': 'Cancelar',
@@ -779,10 +731,6 @@ function setLanguage(code, opts) {
     if (typeof updatePatientHomeScreen === 'function' && document.getElementById('patientScreen')?.classList.contains('active')) {
       updatePatientHomeScreen();
     }
-    const exScreen = document.getElementById('exercisesScreen');
-    if (exScreen?.classList.contains('active') && typeof showExercisesScreen === 'function') {
-      showExercisesScreen();
-    }
   } catch (_) {}
   if (o.persist && typeof currentUser === 'object' && currentUser && currentUser.email && typeof db !== 'undefined') {
     db.collection('users').doc(currentUser.email).update({ language: code }).catch(() => {});
@@ -808,16 +756,12 @@ function initLanguage() {
 let currentRole = null;
 let currentUser = null;
 let selectedRole = 'patient';
-let selectedProtocol = null;
 let _exercisesProtocols = [];
 let editingProtocolId = null;
-let editingPatientEmail = null;
 let _viewingPatientEmail = null;
 let _cn = null; // the open clinical notes editor: see loadClinicalNotes
-var activeSheetProtocol = null;
 let _protoPatientEmail = null;
-let _bulkAssignMode = false;
-let _exercisesDoneById = {};  // sets completed today per protocolId, set in showExercisesScreen
+let _nextExerciseIndex = -1;  // first exercise not finished today, -1 when there is none
 
 // ── Protocol Library state ──
 let _plLibrary = [];
@@ -845,12 +789,6 @@ function unsubscribeMessageListeners() {
 }
 
 // ── Video recording state ──
-let mediaRecorder        = null;   // active MediaRecorder during a session
-let recordedChunks       = [];     // Blob chunks accumulated from MediaRecorder
-let recordingSupported   = false;  // false on iOS/unsupported browsers — skip all recording logic
-let _pendingSessionDocId = null;   // Firestore doc ID to patch with videoUrl after upload completes
-let _recordingTimeout    = null;   // setTimeout handle for max-duration enforcement
-let _micStream           = null;   // audio-only stream for session recording
 
 // ── Demo recording state (Add Protocol modal) ──
 let _demoStream          = null;   // getUserMedia stream for demo camera
@@ -886,15 +824,11 @@ let _manualCamSetData    = [];    // array of {reps, pain, notes, videoUrl} for 
 let _manualCamCurrentSet = 1;     // current set number (1-indexed)
 let _manualCamTotalSets = 3;      // sets in THIS sitting (one round)
 let _manualCamSetsBefore = 0;     // sets already logged today before this sitting
+let _manualCamRoundDone = 0;      // how many of those belong to the round being finished now
 let _manualCamDayTarget  = 3;     // sets prescribed for the whole day
-let _manualCamExerciseIndex = 0;  // current exercise index (0-indexed)
-let _manualCamTotalExercises = 1; // total exercises in session
 let _manualCamStream    = null;  // getUserMedia stream
 let _manualCamRecorder  = null;  // MediaRecorder for manual camera
-let _manualCamChunks    = [];    // recorded chunks for current set
-let _manualCamVideoUrl  = null;   // uploaded video URL for current set
 let _manualCamCurrentBlob = null; // video blob from current set
-let _manualCamTimerInterval = null; // recording timer interval
 let _manualCamNoVideo = false;    // true when camera unavailable / user opted to log without video
 
 // ── Video upload → Firebase Storage (resumable; returns {url, storagePath}) ──
@@ -934,9 +868,6 @@ const VIDEO_TIERS = {
   session: { bitrate: 500_000, maxDurationSec: 600, expireDays: 30  },
   message: { bitrate: 300_000, maxDurationSec:  60, expireDays:  7  }
 };
-
-// ── Feature flags — set to false to disable without deleting code ──
-const ANGLE_TRACKING_ENABLED = false;
 
 // ── Consent / Notice of Privacy Practices version ──
 // Bump this date string whenever the consent language or the NPP materially
@@ -1021,7 +952,7 @@ const AUTH_ACTION = (() => {
 })();
 // True while resendVerification() drives its own sign-in/out, so the verification
 // gate in onAuthStateChanged doesn't race it.
-let _resendingVerification = false;
+let _signingUp = false;
 
 // ── Storage: loaded on first upload (not needed for first paint) ──
 let _storagePromise;
@@ -1058,9 +989,12 @@ setTimeout(() => {
   }
 }, 6000);
 
-auth.onAuthStateChanged(async (firebaseUser) => {
+auth.onAuthStateChanged(enterApp);
+
+// Routes someone by who they are signed in as: null means signed out.
+async function enterApp(firebaseUser) {
   if (AUTH_ACTION) return;              // branded email-action handler owns the screen
-  if (_resendingVerification) return;  // resendVerification() manages its own session
+  if (_signingUp) return;              // submitSignup() routes when it is done
   if (!firebaseUser) {
     currentUser = null;
     currentRole = null;
@@ -1085,15 +1019,10 @@ auth.onAuthStateChanged(async (firebaseUser) => {
     // an affiliation that doesn't exist.
     const DEMO_EMAILS = new Set(['therapist@gmail.com', 'patient@gmail.com', 'test.patient@motus.com']);
     if (!import.meta.env.DEV && !firebaseUser.emailVerified && currentRole !== 'admin' && !DEMO_EMAILS.has(firebaseUser.email)) {
-      await auth.signOut();
-      showScreen('loginScreen');
-      showError('loginError', t('auth.verifyRequired'));
-      const rb = document.getElementById('resendVerifyBtn');
-      if (rb) rb.style.display = 'block';
+      showVerifyScreen(firebaseUser.email);
       return;
     }
     await loginSuccess();
-    loadMLModels();
     resetInactivityTimer();
   } catch (e) {
     console.warn('onAuthStateChanged: clearing stale session —', e.message);
@@ -1102,7 +1031,7 @@ auth.onAuthStateChanged(async (firebaseUser) => {
     currentRole = null;
     showScreen('loginScreen');
   }
-});
+}
 
 // ── Session timeout ────────────────────────────────────────────────────────
 const TIMEOUT_MS = 20 * 60 * 1000;
@@ -1136,15 +1065,14 @@ function dismissTimeoutWarning() {
 }
 
 function autoLogout() {
-  const isRecording = (mediaRecorder && mediaRecorder.state !== 'inactive') ||
-                      (_manualCamRecorder && _manualCamRecorder.state !== 'inactive');
+  const isRecording = _manualCamRecorder && _manualCamRecorder.state !== 'inactive';
   if (isRecording) {
     _inactivityTimer = setTimeout(autoLogout, 30 * 1000);
     return;
   }
   dismissTimeoutWarning();
-  auth.signOut();
   sessionStorage.clear();
+  logout();
 }
 
 ['click', 'keydown', 'touchstart', 'scroll'].forEach(ev =>
@@ -1457,17 +1385,20 @@ const screenTitles = {
   loginScreen:         'Motus Medicine — Sign In',
   signupScreen:        'Motus Medicine — Create Account',
   forgotScreen:        'Motus Medicine — Reset Password',
+  verifyScreen:        'Motus Medicine — Check Your Email',
   connectScreen:       'Motus Medicine — Connect to Therapist',
   patientScreen:       'Motus Medicine — Home',
-  cameraScreen:        'Motus Medicine — Session',
   therapistScreen:     'Motus Medicine — Therapist Dashboard',
-  exercisesScreen:     'Motus Medicine — My Exercises',
   progressScreen:      'Motus Medicine — My Progress',
+  messagingScreen:     'Motus Medicine — Messages',
+  settingsScreen:      'Motus Medicine — Settings',
+  manualCamScreen:     'Motus Medicine — Exercise',
+  consentScreen:       'Motus Medicine — Privacy and Consent',
   pendingScreen:       'Motus Medicine — Pending Approval',
   adminScreen:         'Motus Medicine — Admin Panel',
 };
 
-const AUTH_SCREENS = new Set(['loginScreen', 'signupScreen', 'forgotScreen', 'authActionScreen', 'roleScreen', 'connectScreen', 'pendingScreen', 'consentScreen']);
+const AUTH_SCREENS = new Set(['loginScreen', 'signupScreen', 'forgotScreen', 'verifyScreen', 'authActionScreen', 'roleScreen', 'connectScreen', 'pendingScreen', 'consentScreen']);
 
 // ── In-app history ───────────────────────────────────────────────────────────
 // The browser Back button used to leave the site entirely, because screen
@@ -1489,7 +1420,6 @@ window.addEventListener('popstate', (e) => {
 });
 
 function showScreen(screenId) {
-  closeSidebar();
   closeMessagePanel();
   // Record the screen in browser history unless we're *responding* to Back.
   if (!_navFromPopstate) {
@@ -1512,7 +1442,7 @@ function showScreen(screenId) {
   if (!AUTH_SCREENS.has(screenId)) sessionStorage.setItem('motus_screen', screenId);
 
   // Patient bottom nav: show on all patient app screens except recording screens
-  const PATIENT_NAV_SCREENS = new Set(['patientScreen', 'exercisesScreen', 'progressScreen', 'messagingScreen', 'settingsScreen']);
+  const PATIENT_NAV_SCREENS = new Set(['patientScreen', 'progressScreen', 'messagingScreen', 'settingsScreen']);
   const patientNav = document.getElementById('patientBottomNav');
   if (patientNav) patientNav.style.display = (currentRole === 'patient' && PATIENT_NAV_SCREENS.has(screenId)) ? 'flex' : 'none';
 
@@ -1521,35 +1451,24 @@ function showScreen(screenId) {
     if (_msgThreadUnsub) { _msgThreadUnsub(); _msgThreadUnsub = null; }
   }
 
-  // Stop session camera when leaving camera screen
-  if (prevActive && prevActive.id === 'cameraScreen' && screenId !== 'cameraScreen') {
-    if (mediaRecorder && mediaRecorder.state !== 'inactive') {
-      mediaRecorder.stop();
-      recordedChunks = [];
-      mediaRecorder = null;
-      hideRecordingIndicator();
+  if (prevActive && prevActive.id === 'manualCamScreen' && screenId !== 'manualCamScreen') {
+    // Still set only when the patient left with the browser's Back button, which
+    // skips the exit that saves the session.
+    if (_manualCamProtocol) {
+      _manualCamProtocol = null;
+      _manualCamSetData = [];
+      manualCamCancelRest();
+      document.getElementById('setInputModal').style.display = 'none';
+      saveLeftoverSets();
     }
-    if (mpCamera) { mpCamera.stop(); mpCamera = null; }
-    if (_micStream) { _micStream.getTracks().forEach(t => t.stop()); _micStream = null; }
-    currentFacingMode = 'user';
+    releaseExerciseLock();
   }
-
-
-  // Resend-verification link is only relevant on a fresh unverified-login error
-  const _rb = document.getElementById('resendVerifyBtn');
-  if (_rb) _rb.style.display = 'none';
 
   // Reset forgot-password form if navigating away mid-flow
   if (screenId !== 'forgotScreen') {
     const fe = document.getElementById('forgotEmail');
-    const fp = document.getElementById('forgotNewPassword');
-    const npf = document.getElementById('newPasswordField');
-    const fb = document.getElementById('forgotBtn');
     const fs = document.getElementById('forgotSuccess');
-    if (fe)  { fe.value = ''; fe.disabled = false; }
-    if (fp)  fp.value = '';
-    if (npf) npf.style.display = 'none';
-    if (fb)  fb.textContent = 'Find Account';
+    if (fe)  fe.value = '';
     if (fs)  fs.style.display = 'none';
     hideError('forgotError');
   }
@@ -1580,34 +1499,8 @@ function escJsAttr(str) {
    SECTION 3: LOGIN / SIGNUP / FORGOT
    ══════════════════════════════════════════════════════════════════════════ */
 
-const LOGIN_MAX_ATTEMPTS = 5;
-const LOGIN_LOCKOUT_MS   = 15 * 60 * 1000; // 15 minutes
-let _loginAttempts  = 0;
-let _loginLockedUntil = 0;
-
-// ── Password visibility toggle (login / signup / reset fields) ──────────────
-function togglePassword(inputId, btn) {
-  const input = document.getElementById(inputId);
-  if (!input || !btn) return;
-  const show = input.type === 'password';
-  input.type = show ? 'text' : 'password';
-  const key = show ? 'auth.hidePassword' : 'auth.showPassword';
-  btn.setAttribute('data-i18n-aria', key);
-  btn.setAttribute('aria-label', t(key));
-  btn.setAttribute('aria-pressed', show ? 'true' : 'false');
-  btn.classList.toggle('pw-visible', show);
-  input.focus({ preventScroll: true });
-}
-
 async function handleLogin() {
   hideError('loginError');
-
-  const now = Date.now();
-  if (now < _loginLockedUntil) {
-    const secsLeft = Math.ceil((_loginLockedUntil - now) / 1000);
-    showError('loginError', `Too many failed attempts. Try again in ${secsLeft} seconds.`);
-    return;
-  }
 
   const email    = document.getElementById('loginEmail').value.trim().toLowerCase();
   const password = document.getElementById('loginPassword').value;
@@ -1617,26 +1510,17 @@ async function handleLogin() {
   if (btn) { btn.disabled = true; btn.textContent = t('auth.signingIn'); }
   try {
     await auth.signInWithEmailAndPassword(email, password);
-    _loginAttempts = 0;
     // onAuthStateChanged handles routing
   } catch (e) {
     const isCredError = (e.code === 'auth/wrong-password' || e.code === 'auth/user-not-found' ||
                          e.code === 'auth/invalid-credential' || e.code === 'auth/invalid-login-credentials');
 
-    if (isCredError) {
-      _loginAttempts++;
-      if (_loginAttempts >= LOGIN_MAX_ATTEMPTS) {
-        _loginLockedUntil = Date.now() + LOGIN_LOCKOUT_MS;
-        _loginAttempts = 0;
-        showError('loginError', 'Too many failed attempts. Account locked for 15 minutes.');
-        return;
-      }
-    }
-    if (!isCredError) Sentry.captureException(e, { tags: { flow: 'auth-signin' } });
-    showError('loginError',
-      isCredError
-        ? `Incorrect email or password. ${LOGIN_MAX_ATTEMPTS - _loginAttempts} attempt(s) remaining.`
-        : (e.message || 'Sign in failed. Please try again.'));
+    const plain = isCredError ? 'That email and password do not match. Check both, or reset your password below.'
+      : e.code === 'auth/too-many-requests' ? 'Too many tries. Wait a few minutes, or reset your password below.'
+      : e.code === 'auth/network-request-failed' ? 'No connection. Check your internet and try again.'
+      : null;
+    if (!plain) Sentry.captureException(e, { tags: { flow: 'auth-signin' } });
+    showError('loginError', plain || e.message || 'Sign in failed. Please try again.');
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = origText; }
   }
@@ -1659,14 +1543,9 @@ async function submitSignup() {
   let accountCreated = false;
   let docWritten = false;
   let cred = null;
-  // Hold off the verification gate in onAuthStateChanged. Creating the account
-  // signs the user in, the gate sees emailVerified === false and signs them
-  // straight back out — which used to be harmless, because
-  // cred.user.sendEmailVerification() carried its own token. Now the send is a
-  // callable that needs the signed-in session, and losing it mid-flight arrives
-  // at the function as auth: MISSING and no email. Same flag resendVerification
-  // uses for the same reason.
-  _resendingVerification = true;
+  // Creating the account signs the user in, which would route them before their
+  // users/ document exists. Hold that off until everything here is done.
+  _signingUp = true;
   try {
     cred = await auth.createUserWithEmailAndPassword(email, password);
     accountCreated = true;
@@ -1679,10 +1558,10 @@ async function submitSignup() {
     await db.collection('users').doc(cred.user.email).set(docData);
     docWritten = true;
     await writeAuditLog('user_signup', cred.user.email);
-    await auth.signOut();
-    selectedRole = 'patient';
-    showScreen('loginScreen');
-    showError('loginError', t('auth.signupCreated'));
+    selectRole('patient');
+    document.getElementById('signupPassword').value = '';
+    _signingUp = false;
+    await enterApp(cred.user);
   } catch (e) {
     console.error('[Motus] signup failed:', e);
     // An Auth account whose setup never finished makes that address permanently
@@ -1702,8 +1581,7 @@ async function submitSignup() {
         console.error('[Motus] could not remove half-created account:', delErr);
       }
     }
-    // Don't leave a half-created account signed in — the success path signs out
-    // too, and the verification gate expects to be reached from a clean state.
+    // Don't leave a half-created account signed in.
     if (accountCreated && !cleanedUp) { try { await auth.signOut(); } catch (_) {} }
     let msg;
     if (e.code === 'auth/email-already-in-use') {
@@ -1714,13 +1592,13 @@ async function submitSignup() {
     } else if (accountCreated) {
       // The account is live even though setup didn't finish, so "try again"
       // would be a lie — the retry can only ever say "already in use".
-      msg = 'Your account was created, but setup did not finish. Sign in with these details, and use "Resend verification email" if you did not get one.';
+      msg = 'Your account was created, but setup did not finish. Sign in with these details to continue.';
     } else {
       msg = e.message || 'Sign up failed. Please try again.';
     }
     showError('signupError', msg);
   } finally {
-    _resendingVerification = false;
+    _signingUp = false;
     if (btn) { btn.disabled = false; btn.textContent = origText; }
   }
 }
@@ -1802,34 +1680,54 @@ async function sendVerificationEmail() {
   return fns.httpsCallable('sendVerificationEmail')({ lang: currentLang || 'en' });
 }
 
-// Re-send the verification email using the credentials already typed on the login
-// form. sendEmailVerification needs a signed-in user, so we sign in, send, sign out.
+// Shown while someone is signed in with an address they have not confirmed.
+function showVerifyScreen(email) {
+  document.getElementById('verifyEmail').textContent = email;
+  showScreen('verifyScreen');
+}
+
 async function resendVerification() {
-  const email    = document.getElementById('loginEmail').value.trim().toLowerCase();
-  const password = document.getElementById('loginPassword').value;
-  if (!email || !password) { showError('loginError', t('auth.resendNeedCreds')); return; }
-  const btn = document.getElementById('resendVerifyBtn');
-  const orig = btn ? btn.textContent : '';
-  if (btn) { btn.disabled = true; btn.textContent = t('auth.resending'); }
-  _resendingVerification = true;
+  hideError('verifyError');
+  hideError('verifySuccess');
+  const btn = document.getElementById('verifyResendBtn');
+  btn.disabled = true;
   try {
-    const cred = await auth.signInWithEmailAndPassword(email, password);
-    if (cred.user.emailVerified) {
-      await auth.signOut();
-      showError('loginError', t('auth.alreadyVerified'));
-      if (btn) btn.style.display = 'none';
-      return;
-    }
     await sendVerificationEmail();
-    await auth.signOut();
-    showError('loginError', t('auth.verifySent'));
+    showError('verifySuccess', 'Sent. It can take a minute to arrive.');
   } catch (e) {
-    showError('loginError', t('auth.resendFailed'));
+    const tooSoon = e.code === 'functions/resource-exhausted';
+    if (!tooSoon) console.error('[Motus] resendVerification failed:', e);
+    showError('verifyError', tooSoon
+      ? 'We just sent one. Wait a minute, then try again.'
+      : 'It could not be sent. Try again in a few minutes.');
   } finally {
-    _resendingVerification = false;
-    if (btn) { btn.disabled = false; btn.textContent = orig; }
+    btn.disabled = false;
   }
 }
+
+// quiet: checking on the user's behalf, so "not yet" is not worth a message.
+async function checkEmailVerified({ quiet = false } = {}) {
+  const user = auth.currentUser;
+  if (!user) { showScreen('loginScreen'); return; }
+  hideError('verifyError');
+  hideError('verifySuccess');
+  try {
+    await user.reload();
+    if (auth.currentUser.emailVerified) {
+      await auth.currentUser.getIdToken(true);   // the old token still says "not verified"
+      await enterApp(auth.currentUser);
+    } else if (!quiet) {
+      showError('verifyError', 'Not confirmed yet. Open the email we sent and tap the link in it.');
+    }
+  } catch (e) {
+    if (!quiet) showError('verifyError', 'Could not check. Check your connection and try again.');
+  }
+}
+
+// Coming back from the mail app is the moment to look.
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && document.getElementById('verifyScreen').classList.contains('active')) checkEmailVerified({ quiet: true });
+});
 
 // Settings screen
 function showSettingsScreen() {
@@ -1848,8 +1746,9 @@ function showSettingsScreen() {
   // Was shown to every patient, connected or not — offering to disconnect
   // from nobody.
   if (discBtn) discBtn.hidden = !isPatient || !currentUser?.therapistEmail;
-  const modal = document.getElementById('settingsSavedModal');
-  if (modal) modal.style.display = 'none';
+  document.getElementById('settingsDownloadBtn').hidden = !isPatient;
+  settingsNameChanged();
+  toggleChangePassword(false);
   showScreen('settingsScreen');
 }
 
@@ -1857,85 +1756,96 @@ function showSettingsBack() {
   showScreen(currentRole === 'therapist' ? 'therapistScreen' : 'patientScreen');
 }
 
+// The Save button is there only while the name differs from the saved one.
+function settingsNameChanged() {
+  const name = document.getElementById('settingsName').value.trim();
+  document.getElementById('settingsSaveBtn').hidden = name === (currentUser?.name || '');
+  document.getElementById('settingsStatus').textContent = '';
+}
+
 async function saveSettings() {
   const email = firebase.auth().currentUser?.email;
   if (!email) return;
-  const name     = document.getElementById('settingsName')?.value.trim() || '';
+  const status = document.getElementById('settingsStatus');
+  const btn = document.getElementById('settingsSaveBtn');
+  const name = document.getElementById('settingsName').value.trim();
   const language = document.getElementById('settingsLanguage')?.value || 'en';
-  if (!name || name.length < 2) {
-    const modal = document.getElementById('settingsSavedModal');
-    if (modal) {
-      modal.querySelector('.settings-saved-modal-title').textContent = 'Invalid name';
-      modal.querySelector('.settings-saved-modal-sub').textContent = 'Name must be at least 2 characters.';
-      modal.querySelector('.pt-btn-hero').style.display = 'none';
-      modal.querySelector('.pt-btn-outline').textContent = 'OK';
-      modal.style.display = 'flex';
-    }
-    return;
-  }
-  const update = { name, language };
+  if (name.length < 2) { status.textContent = 'Name must be at least 2 characters.'; return; }
+  btn.disabled = true;
   try {
-    await db.collection('users').doc(email).update(update);
-    // Refresh currentUser in memory
-    if (currentUser) {
-      currentUser.name     = name;
-      currentUser.language = language;
-    }
-    await writeAuditLog('settings_update', email);
-    const modal = document.getElementById('settingsSavedModal');
-    if (modal) {
-      modal.querySelector('.settings-saved-modal-title').textContent = 'Settings saved';
-      modal.querySelector('.settings-saved-modal-sub').textContent = 'Your changes have been updated.';
-      const heroBtn = modal.querySelector('.pt-btn-hero');
-      const outlineBtn = modal.querySelector('.pt-btn-outline');
-      heroBtn.style.display = '';
-      outlineBtn.textContent = 'Keep editing';
-      modal.style.display = 'flex';
-    }
+    await db.collection('users').doc(email).update({ name, language });
+    Object.assign(currentUser, { name, language });
+    writeAuditLog('settings_update', email);
+    btn.hidden = true;
+    status.textContent = 'Saved.';
+    showOwnName();
   } catch (e) {
-    const modal = document.getElementById('settingsSavedModal');
-    if (modal) {
-      modal.querySelector('.settings-saved-modal-title').textContent = 'Save failed';
-      modal.querySelector('.settings-saved-modal-sub').textContent = 'Please try again.';
-      const heroBtn = modal.querySelector('.pt-btn-hero');
-      const outlineBtn = modal.querySelector('.pt-btn-outline');
-      heroBtn.style.display = 'none';
-      outlineBtn.textContent = 'OK';
-      modal.style.display = 'flex';
-    }
     console.error('[Motus] saveSettings failed:', e);
+    status.textContent = 'Not saved. Check your connection and try again.';
+  } finally {
+    btn.disabled = false;
   }
 }
 
-function settingsSavedGoHome() {
-  const modal = document.getElementById('settingsSavedModal');
-  if (modal) modal.style.display = 'none';
-  showScreen(currentRole === 'therapist' ? 'therapistScreen' : 'patientScreen');
+function toggleChangePassword(open = document.getElementById('changePwForm').hidden) {
+  const form = document.getElementById('changePwForm');
+  form.reset();
+  form.hidden = !open;
+  document.getElementById('changePwBtn').setAttribute('aria-expanded', String(open));
+  document.getElementById('changePwStatus').textContent = '';
+  if (open) document.getElementById('changePwCurrent').focus();
 }
 
-function settingsSavedStay() {
-  const modal = document.getElementById('settingsSavedModal');
-  if (modal) modal.style.display = 'none';
+async function changePassword() {
+  const status = document.getElementById('changePwStatus');
+  const btn = document.getElementById('changePwSave');
+  const current = document.getElementById('changePwCurrent').value;
+  const next = document.getElementById('changePwNew').value;
+  if (next.length < 8) { status.textContent = t('action.pwTooShort'); return; }
+  btn.disabled = true;
+  status.textContent = '';
+  try {
+    const user = auth.currentUser;
+    // Asking for the current password keeps someone who picks up an unlocked phone
+    // from taking over the account.
+    await user.reauthenticateWithCredential(firebase.auth.EmailAuthProvider.credential(user.email, current));
+    await user.updatePassword(next);
+    toggleChangePassword(false);
+    status.textContent = 'Password changed.';
+    writeAuditLog('password_changed', user.email);
+  } catch (e) {
+    const wrong = ['auth/wrong-password', 'auth/invalid-credential', 'auth/invalid-login-credentials'].includes(e.code);
+    if (!wrong) console.error('[Motus] changePassword failed:', e);
+    status.textContent = wrong ? 'The current password is not right.'
+      : e.code === 'auth/too-many-requests' ? 'Too many tries. Wait a few minutes, then try again.'
+      : 'Not changed. Check your connection and try again.';
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 async function handleForgot() {
   hideError('forgotError');
+  hideError('forgotSuccess');
   const email = document.getElementById('forgotEmail').value.trim().toLowerCase();
   if (!email) { showError('forgotError', 'Please enter your email.'); return; }
+  const btn = document.getElementById('forgotBtn');
+  btn.disabled = true;
   try {
     await auth.sendPasswordResetEmail(email);
-    const successEl = document.getElementById('forgotSuccess');
-    successEl.textContent = 'Password reset email sent! Check your inbox.';
-    successEl.style.display = 'block';
-    setTimeout(() => {
-      successEl.style.display = 'none';
-      document.getElementById('forgotEmail').value = '';
-      showScreen('loginScreen');
-    }, 3000);
   } catch (e) {
-    // Don't distinguish user-not-found — prevents account enumeration
-    showError('forgotError', 'If an account exists with that email, a reset link has been sent.');
+    // An unknown address gets the same answer as a known one, so this screen
+    // can't be used to find out who has an account.
+    if (e.code !== 'auth/user-not-found') {
+      showError('forgotError', e.code === 'auth/invalid-email' ? 'Please enter a valid email address.'
+        : e.code === 'auth/too-many-requests' ? 'Too many tries. Wait a few minutes and try again.'
+        : 'The link could not be sent. Check your connection and try again.');
+      return;
+    }
+  } finally {
+    btn.disabled = false;
   }
+  showError('forgotSuccess', `If ${email} has an account, a reset link is on its way. Look in your spam folder too.`);
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
@@ -2142,7 +2052,6 @@ async function skipConnect() {
   // therapist, so skipping lands on an honest empty home rather than the
   // previous therapist's exercises.
   await updatePatientHomeScreen();
-  await initSetTracker();
   maybeStartTutorial();
 }
 
@@ -2189,12 +2098,12 @@ async function loginSuccess() {
 }
 
 async function routePatient() {
+  saveLeftoverSets();   // not awaited: offline, this would hold up the home screen
   const therapistEmail = await getConnectedTherapist().catch(() => null);
   if (therapistEmail) {
     setPatientNav(0);
     showScreen('patientScreen');
     await updatePatientHomeScreen().catch(e => console.error('updatePatientHomeScreen:', e));
-    await initSetTracker().catch(e => console.error('initSetTracker:', e));
     maybeStartTutorial();
   } else {
     showScreen('connectScreen');
@@ -2242,28 +2151,41 @@ async function restoreScreen(saved) {
   // cameraScreen session state is gone on refresh — can't restore
   // messagingScreen needs currentPatient set — can't restore
   if (currentRole === 'therapist') {
-    if (saved === 'mlTrainerScreen' && ANGLE_TRACKING_ENABLED) { await startMLTrainer(); }
     // therapistScreen is already shown by loginSuccess — nothing to do
   } else if (currentRole === 'patient') {
-    if (saved === 'exercisesScreen') { await showExercisesScreen(); }
-    else if (saved === 'progressScreen') { await showProgressScreen(); }
+    if (saved === 'progressScreen') { await showProgressScreen(); }
     // patientScreen already shown by loginSuccess — nothing to do
   }
 }
 
 function logout() {
-  if (mpCamera) { mpCamera.stop(); mpCamera = null; }
-  if (restTimerInterval) { clearInterval(restTimerInterval); restTimerInterval = null; }
   sessionStorage.removeItem('motus_screen');
-  // Give unsaved clinical notes a moment to land; never let a dead connection block signing out.
-  Promise.race([saveClinicalNotes(), new Promise(r => setTimeout(r, 2000))]).then(() => auth.signOut());
-  // onAuthStateChanged resets currentUser/currentRole and shows loginScreen
+  signOutAndClearDevice();
+}
+
+// Firestore keeps a copy of everything it has read, health data included, in
+// this browser. Sign out, then delete that copy.
+async function signOutAndClearDevice() {
+  // Give unsaved work a moment to land; never let a dead connection block signing out.
+  const synced = await Promise.race([
+    saveClinicalNotes().then(() => db.waitForPendingWrites()).then(() => true, () => false),
+    new Promise(r => setTimeout(r, 2000, false)),
+  ]);
+  await auth.signOut();   // enterApp(null) resets the app and shows loginScreen
+  // Work that never reached the server exists only in that copy, so keep it.
+  // It uploads when the same person signs in here again.
+  if (!synced) return;
+  await db.terminate();
+  // Refused while Motus is open in another tab: the copy then stays until the
+  // next sign out from a single tab.
+  await db.clearPersistence().catch(e => console.warn('[Motus] local copy not cleared:', e.code));
+  // A terminated database can't be used again, so start fresh. Without a
+  // connection the page could not load, and nobody can sign in anyway: wait.
+  if (navigator.onLine) location.reload();
+  else window.addEventListener('online', () => location.reload(), { once: true });
 }
 
 function requestLogout() {
-  document.getElementById('logoutWarning').textContent = repCount > 0
-    ? `You have ${repCount} unsaved reps. Leaving now will lose this set's data.`
-    : 'You will be signed out of Motus.';
   document.getElementById('logoutModal').style.display = 'flex';
 }
 
@@ -2584,6 +2506,7 @@ async function updatePatientHomeScreen() {
         return `<li class="rd-plan-item${done ? ' done is-locked' : ''}" ${openAttrs}><div class="rd-plan-check${done ? ' done' : ''}">${check}</div><div class="rd-plan-item-body"><div class="rd-plan-item-name">${escapeHtml(name)}</div><div class="rd-plan-item-sub">${sub}${spread}</div></div>${chevron}</li>`;
       }).join('');
       const _doneCount = protocols.filter(p => setsDoneFor(p) >= dailySetTarget(p)).length;
+      _nextExerciseIndex = protocols.findIndex(p => setsDoneFor(p) < dailySetTarget(p));
       const _planDoneEl = document.getElementById('ptPlanDone');
       if (_planDoneEl) _planDoneEl.textContent = t('home.nOfMDone', { done: _doneCount, total: protocols.length });
       // The CTA was hardcoded to "Continue Session" and read that way even at 0 of 3.
@@ -2606,6 +2529,7 @@ async function updatePatientHomeScreen() {
         _startBtn.setAttribute('aria-disabled', _allDone ? 'true' : 'false');
       }
     } else {
+      _nextExerciseIndex = -1;
       planList.innerHTML = `<li class="rd-plan-empty">${t('home.noExercisesYet')}</li>`;
       const _planDoneEl = document.getElementById('ptPlanDone');
       if (_planDoneEl) _planDoneEl.textContent = '';
@@ -2613,40 +2537,20 @@ async function updatePatientHomeScreen() {
   }
 
   // Stats row
-  const sevenDaysAgo = new Date(Date.now() - 7 * 86400000);
-  const recent7 = sessions.filter(s => new Date(s.date) > sevenDaysAgo);
-  const adhResult = calcCompliance(sessions, protocols, 0, { nameFn: exName });
-  const adherencePct = adhResult.overall;
-  const _avgPain7dNum = avgPainOf(recent7);
-  const avgPain7d = _avgPain7dNum === null ? null : _avgPain7dNum.toFixed(1);
-  // Compute prior week stats for delta
-  const priorAdhResult = calcCompliance(sessions, protocols, 1, { nameFn: exName });
-  const priorAdh = priorAdhResult.overall;
-  const adhDelta = adherencePct - priorAdh;
-  const fourteenDaysAgo = new Date(Date.now() - 14 * 86400000);
-  const priorWeek = sessions.filter(s => { const d = new Date(s.date); return d > fourteenDaysAgo && d <= sevenDaysAgo; });
-  const _priorPainNum = avgPainOf(priorWeek);
-  const priorPain = _priorPainNum === null ? null : _priorPainNum.toFixed(1);
-  const painDelta = (avgPain7d !== null && priorPain !== null) ? (parseFloat(avgPain7d) - parseFloat(priorPain)).toFixed(1) : null;
-
-  const adherenceEl = document.getElementById('ptStatAdherence');
-  const avgPainEl = document.getElementById('ptStatAvgPain');
-  const adhDeltaEl = document.getElementById('ptStatAdherenceDelta');
-  const painDeltaEl = document.getElementById('ptStatAvgPainDelta');
+  const recent7 = sessions.filter(s => new Date(s.date) >= startOfLast7Days());
   // "This week" = distinct active days in the last 7 (design 2h: "5 of 7 days")
+  const adherenceEl = document.getElementById('ptStatAdherence');
   const daysThisWeek = new Set(recent7.map(s => new Date(s.date).toDateString())).size;
   if (adherenceEl) adherenceEl.textContent = sessions.length ? t('home.daysOfWeek', { n: daysThisWeek }) : '\u2014';
-  // Worded pain trend (redesign D-1): direction, never a bare number
-  let painWord = '\u2014', painClass = '';
-  if (avgPain7d !== null && painDelta !== null) {
-    const d = parseFloat(painDelta);
-    if (d <= -0.3)      { painWord = t('home.painDown');   painClass = 'teal'; }
-    else if (d >= 0.3)  { painWord = t('home.painUp'); }
-    else                { painWord = t('home.painSteady'); painClass = 'teal'; }
+  // The last session's own number. This used to compare weekly averages, which told
+  // a patient "Going down" the day after they logged 8 out of 10. The trend is on
+  // the Progress screen, next to the numbers it comes from.
+  const avgPainEl = document.getElementById('ptStatAvgPain');
+  const lastPain = sessions.length ? sessionPainValue(sessions[sessions.length - 1]) : null;
+  if (avgPainEl) {
+    avgPainEl.textContent = lastPain === null ? '\u2014' : `${Math.round(lastPain)} out of 10`;
+    avgPainEl.className = 'rd-stat-big';
   }
-  // No prior week means there is no trend to report. Saying "steady" here would
-  // assert a comparison that was never computed — leave the dash.
-  if (avgPainEl) { avgPainEl.textContent = painWord; avgPainEl.className = 'rd-stat-big ' + painClass; }
 
   // Hidden stub (completionStatus preserved for legacy code paths)
   const planCard = document.getElementById('todaysPlanCard');
@@ -2705,8 +2609,6 @@ async function updatePatientHomeScreen() {
 }
 
 async function startSessionByIndex(i) {
-  _manualCamExerciseIndex = i;
-  _manualCamTotalExercises = _exercisesProtocols.length;
   await startSessionWithProtocol(_exercisesProtocols[i]);
 }
 
@@ -2745,39 +2647,14 @@ async function startSessionWithProtocol(protocol) {
     return;
   }
 
-  selectedProtocol = protocol;
-  if (!ANGLE_TRACKING_ENABLED) {
-    openManualCameraSession(protocol);
-    return;
-  }
-  trackedJoints  = await loadTrackedJoints(currentUser.email);
-  jointMaxAngles = {};
-  showScreen('cameraScreen');
-  await loadPatientProtocol();
-  await initSetTracker();
-  if (!mpCamera) startCamera();
+  openManualCameraSession(protocol);
 }
 
+// Start Session goes straight to the first exercise that is not finished today.
 async function startScanSession() {
-  const protocols = await getProtocols(currentUser.email);
-  if (protocols.length !== 1) {
-    // 0 protocols: exercises screen shows "no protocol" message
-    // 2+ protocols: exercises screen lets patient pick
-    showExercisesScreen();
-    return;
-  }
-  // Route through startSessionWithProtocol rather than reimplementing its tail.
-  // This button used to call openManualCameraSession() directly, which skipped
-  // the "you have already finished all your sets today"
-  // guard — so the main CTA quietly behaved differently from tapping the same
-  // exercise in the plan list.
-  _manualCamExerciseIndex = 0;
-  _manualCamTotalExercises = 1;
-  await startSessionWithProtocol(protocols[0]);
+  if (_nextExerciseIndex < 0) { await showPatientHome(); return; }
+  await startSessionByIndex(_nextExerciseIndex);
 }
-
-// ── Manual session logging (used when ANGLE_TRACKING_ENABLED = false) ──────
-
 
 // ── Manual Camera Session (patient with video recording) ──
 
@@ -2788,17 +2665,18 @@ function camSetLabelNum() {
 }
 
 async function openManualCameraSession(protocol) {
+  await saveLeftoverSets();
+  holdExerciseLock();
   logAnalyticsEvent('session_started', { sets_target: protocol.sets || 3 });
   _manualCamProtocol = protocol;
   _manualCamSetData = [];
   manualCamCancelRest();
-  _manualCamTotalSets = protocol.sets || 3;
-  // Count sets already completed today for this protocol (works from any entry path)
-  const _todaySessions = await getPatientSessions(currentUser.email).catch(() => []);
-  const _today = new Date().toDateString();
-  const _alreadyDone = _todaySessions
-    .filter(s => s.protocolId === protocol.id && new Date(s.date).toDateString() === _today)
-    .reduce((sum, s) => sum + (s.setData?.length > 0 ? s.setData.length : 1), 0);
+  const _alreadyDone = await setsLoggedTodayFor(protocol);
+  // One sitting is one round of the prescribed sets. A patient who stopped after
+  // set 1 of 3 comes back to the 2 that are left, not to 3 more.
+  const _roundSets = protocol.sets || 3;
+  _manualCamRoundDone = _alreadyDone % _roundSets;
+  _manualCamTotalSets = _roundSets - _manualCamRoundDone;
   // Two different numbers, previously conflated into one. _manualCamCurrentSet
   // counts sets within THIS sitting and drives the end of it; the label counts
   // sets across the DAY. Clamping the second by the first is what made the 3rd
@@ -2806,7 +2684,6 @@ async function openManualCameraSession(protocol) {
   _manualCamSetsBefore = _alreadyDone;
   _manualCamDayTarget  = dailySetTarget(protocol);
   _manualCamCurrentSet = 1;
-  _manualCamVideoUrl = null;
   _manualCamNoVideo = false;
   _manualCamCurrentBlob = null;
 
@@ -2819,10 +2696,26 @@ async function openManualCameraSession(protocol) {
   if (setInfoEl) setInfoEl.textContent = t('cam.setNofM', { n: camSetLabelNum(), m: _manualCamDayTarget });
   const targetEl = document.getElementById('manualCamTarget');
   if (targetEl) targetEl.textContent = t('cam.nReps', { n: protocol.reps || 10 });
+  renderExerciseInstructions(protocol);
   rdRenderCamProgress();
   manualCamSetReadyState();
 
   showScreen('manualCamScreen');
+}
+
+// How to do the movement, and whatever the therapist wrote for this patient. An
+// exercise with neither (a custom one with no note) shows neither.
+function renderExerciseInstructions(protocol) {
+  const entry = PROTOCOL_CATALOG.find(e => e.id === protocol.exerciseType);
+  const howTo = exDesc(protocol.exerciseType, entry?.desc);
+  const howToEl = document.getElementById('manualCamHowTo');
+  if (howToEl) { howToEl.textContent = howTo; howToEl.hidden = !howTo; }
+
+  const note = (protocol.notes || '').trim();
+  const noteEl = document.getElementById('manualCamNote');
+  if (noteEl) noteEl.hidden = !note;
+  const noteTextEl = document.getElementById('manualCamNoteText');
+  if (noteTextEl) noteTextEl.textContent = note;
 }
 
 // Renders the control card's prompt + buttons for the "ready" state, branching
@@ -2837,7 +2730,7 @@ function manualCamSetReadyState() {
   const btnsEl = document.getElementById('manualCamBtns');
   const demoUrl = _manualCamProtocol?.demoVideoUrl || null;
 
-  if (promptEl) promptEl.textContent = t('cam.recordHint');
+  if (promptEl) promptEl.textContent = '';   // the rest and upload states write here
 
   let html = '';
   if (demoUrl) {
@@ -2852,8 +2745,8 @@ function manualCamSetReadyState() {
 function rdRenderCamProgress() {
   const el = document.getElementById('manualCamProgress');
   if (!el) return;
-  const total = _manualCamTotalSets || 1;
-  const cur = _manualCamCurrentSet || 1;
+  const total = _manualCamRoundDone + (_manualCamTotalSets || 1);
+  const cur = _manualCamRoundDone + (_manualCamCurrentSet || 1);
   let segs = '';
   for (let i = 1; i <= total; i++) {
     const cls = i < cur ? 'done' : i === cur ? 'current' : '';
@@ -2906,12 +2799,10 @@ function openSetInputModal() {
   _manualCamSetEndedAt = Date.now();
   const setInput = document.getElementById('setInputModal');
   const repsInput = document.getElementById('setInputReps');
-  const painInput = document.getElementById('setInputPain');
   const notesInput = document.getElementById('setInputNotes');
 
   const defaultReps = _manualCamProtocol?.reps || 10;
   if (repsInput) repsInput.value = defaultReps;
-  if (painInput) painInput.value = 0;
   if (notesInput) { notesInput.value = ''; notesInput.style.display = 'none'; }
 
   const badge = document.getElementById('setInputBadgeText');
@@ -2927,7 +2818,6 @@ function openSetInputModal() {
   if (repsTgt) repsTgt.textContent = t('si.goalWas', { n: defaultReps });
 
   siInitPainGrid();
-  siSelectPain(0);
 
   document.querySelectorAll('#setInputModal .rd-chip').forEach(c => c.classList.remove('active'));
 
@@ -2948,7 +2838,14 @@ function manualCamCancelSet() {
 async function manualCamSaveSet() {
   const reps = Math.max(0, Math.min(100, parseInt(document.getElementById('setInputReps').value) || 0));
   const _rawPain = parseInt(document.getElementById('setInputPain').value);
-  const pain = Math.max(0, Math.min(10, isNaN(_rawPain) ? 0 : _rawPain));
+  if (isNaN(_rawPain)) {
+    // Never fill this in for the patient: a skipped question stored as 0 reads to
+    // the therapist as "no pain".
+    document.getElementById('siPainMissing').hidden = false;
+    document.getElementById('siPainRange').focus();
+    return;
+  }
+  const pain = Math.max(0, Math.min(10, _rawPain));
   // The chips are .rd-chip. This queried '.si-chip.active' — a class that
   // appears nowhere in the app — so it always matched nothing and every
   // built-in comment ("A bit stiff", "Sharp pain") was silently dropped. Only
@@ -2965,8 +2862,12 @@ async function manualCamSaveSet() {
   
   document.getElementById('setInputModal').style.display = 'none';
 
+  // Kept before the upload, which can take minutes: leaving now loses the video, not the set.
+  const set = { reps, pain, notes, videoStoragePath: null };
+  _manualCamSetData.push(set);
+  keepUnsavedSets();
+
   // Upload video to Storage; store only the path (viewing uses signed URLs).
-  let videoStoragePath = null;
   const blob = _manualCamCurrentBlob;
   _manualCamCurrentBlob = null;
 
@@ -2982,11 +2883,11 @@ async function manualCamSaveSet() {
       `sessions/${currentUser.email}/sets/${Date.now()}.${videoExt(blob)}`,
       pct => manualCamUploadingState(pct)
     );
-    if (up) videoStoragePath = up.storagePath;
+    if (!_manualCamSetData.includes(set)) return;   // the patient left during the upload
+    if (up) { set.videoStoragePath = up.storagePath; keepUnsavedSets(); }
     else showNotice('That video could not be uploaded, but your reps and pain were saved.');
   }
 
-  _manualCamSetData.push({ reps, pain, notes, videoStoragePath });
 
   if (_manualCamCurrentSet >= _manualCamTotalSets) {
     await finishManualCamSession();
@@ -3004,9 +2905,6 @@ async function manualCamSaveSet() {
 }
 
 // Rest between sets, in the flow patients actually use.
-//
-// The startRestTimer()/beginRestCountdown() pair belongs to the angle-tracking
-// camera flow, which is behind ANGLE_TRACKING_ENABLED=false.
 //
 // There is deliberately no way to skip this, so it must never hold a patient
 // longer than prescribed:
@@ -3071,6 +2969,92 @@ function manualCamUploadingState(pct) {
   }
 }
 
+// ── Sets not yet saved as a session ──
+// A session is written once, when the exercise ends: the database rules do not
+// let a patient change it afterwards. Until then the finished sets are kept on
+// this phone, so closing the app, a dead battery or an automatic sign-out does
+// not lose them. The next sign-in saves whatever is left here.
+const UNSAVED_SETS_KEY = 'motus_unsaved_sets';
+
+function unsavedSetsNow() {
+  return {
+    // Chosen here so that sending the same sets twice writes one session, not two.
+    id: db.collection('sessions').doc().id,
+    patientEmail: currentUser.email,
+    therapistEmail: currentUser.therapistEmail || null,
+    exerciseType: _manualCamProtocol.exerciseType,
+    protocolId: _manualCamProtocol.id,
+    date: new Date().toISOString(),
+    setData: _manualCamSetData,
+  };
+}
+
+function keepUnsavedSets() {
+  try {
+    const kept = readUnsavedSets();
+    const now = unsavedSetsNow();
+    // Same sitting: keep its id. The first set of a new one starts a new record.
+    if (kept && now.setData.length > 1) now.id = kept.id;
+    localStorage.setItem(UNSAVED_SETS_KEY, JSON.stringify(now));
+  } catch (e) { console.warn('[Motus] could not keep unsaved sets:', e); }
+}
+
+function readUnsavedSets() {
+  try {
+    const kept = JSON.parse(localStorage.getItem(UNSAVED_SETS_KEY));
+    return kept && kept.patientEmail === currentUser?.email && kept.setData.length ? kept : null;
+  } catch (e) { return null; }
+}
+
+function clearUnsavedSets(id) {
+  if (!id || readUnsavedSets()?.id === id) localStorage.removeItem(UNSAVED_SETS_KEY);
+}
+
+// Resolves true once the server has the session, false if it is still waiting for
+// a connection (Firestore sends it later). Throws if the server refuses it.
+async function storeSession({ id, setData, ...rest }) {
+  const session = {
+    ...rest,
+    setData,
+    reps: setData.reduce((sum, s) => sum + s.reps, 0),
+    pain: Math.round(setData.reduce((sum, s) => sum + (s.pain || 0), 0) / setData.length),
+  };
+  const sent = db.collection('sessions').doc(id).set(session).then(() => { clearUnsavedSets(id); return true; });
+  sent.catch(() => {});   // a refusal after the wait below is retried at the next sign-in
+  return Promise.race([sent, new Promise(r => setTimeout(r, 8000, false))]);
+}
+
+// Saves sets left behind by a sitting that never finished. The lock is held by
+// whichever tab has an exercise open, so a second tab does not save half of it.
+async function saveLeftoverSets() {
+  const kept = readUnsavedSets();
+  if (!kept) return;
+  const save = async () => {
+    try {
+      await storeSession(kept);
+      if (currentUser?.email !== kept.patientEmail) return;
+      const n = kept.setData.length;
+      showNotice(`We saved the ${n === 1 ? 'set' : `${n} sets`} you did earlier.`, 'success');
+      if (document.getElementById('patientScreen').classList.contains('active')) await updatePatientHomeScreen();
+    } catch (e) {
+      console.error('[Motus] could not save leftover sets:', e);
+      Sentry.captureException(e, { tags: { flow: 'session-recover' } });
+    }
+  };
+  if (!navigator.locks || _releaseExerciseLock) return save();
+  await navigator.locks.request('motus-exercise', { ifAvailable: true }, lock => lock ? save() : null);
+}
+
+let _releaseExerciseLock = null;
+function holdExerciseLock() {
+  if (_releaseExerciseLock || !navigator.locks) return;
+  navigator.locks.request('motus-exercise', () => new Promise(r => { _releaseExerciseLock = r; }));
+}
+function releaseExerciseLock() {
+  if (_releaseExerciseLock) _releaseExerciseLock();
+  _releaseExerciseLock = null;
+}
+
 async function finishManualCamSession() {
   if (!_manualCamProtocol) return;
   manualCamCancelRest();
@@ -3105,17 +3089,8 @@ async function finishManualCamSession() {
 
   let saveOk = false;
   try {
-    const therapistEmail = await getConnectedTherapist();
-    await db.collection('sessions').add({
-      patientEmail: currentUser.email,
-      date: new Date().toISOString(),
-      reps: totalReps,
-      pain: avgPain,
-      exerciseType: _manualCamProtocol.exerciseType,
-      protocolId: _manualCamProtocol.id,
-      therapistEmail: therapistEmail || null,
-      setData: _manualCamSetData
-    });
+    const stored = await storeSession(readUnsavedSets() || unsavedSetsNow());
+    if (!stored) showNotice('You are offline. Your session is kept on this phone and will be sent when you are back online.');
     logAnalyticsEvent('session_completed', { sets_recorded: _manualCamSetData.length });
     writeAuditLog('session_recorded', currentUser.email);
     saveOk = true;
@@ -3134,8 +3109,10 @@ async function finishManualCamSession() {
     const retry = await confirmModal('We couldn’t save your session — please check your internet connection.\n\nTap OK to try again, or Cancel to discard this session.');
     if (retry) return finishManualCamSession();
     // else: patient chose to discard; fall through to reset and exit
+    clearUnsavedSets();
   }
 
+  const finishedName = exName(_manualCamProtocol.exerciseType, _manualCamProtocol.exerciseName);
   _manualCamProtocol = null;
   const _setCount = _manualCamSetData.length;
   _manualCamSetData = [];
@@ -3147,13 +3124,16 @@ async function finishManualCamSession() {
     const _rep = document.getElementById('summaryTotalReps');
     const _set = document.getElementById('summarySets');
     const _pain = document.getElementById('summaryAvgPain');
-    const _msg = document.getElementById('summaryMessage');
     if (_rep) _rep.textContent = totalReps;
     if (_set) _set.textContent = _setCount;
     if (_pain) _pain.textContent = painBucketLabel(avgPain); // D-1: worded, not a number
-    if (_msg) _msg.textContent = avgPain >= 7
-      ? t('done.painHigh')
-      : t('done.sub');
+    const next = _exercisesProtocols[_nextExerciseIndex];
+    document.getElementById('summaryMessage').textContent =
+      avgPain >= HIGH_PAIN ? t('done.painHigh') : next ? `You finished ${finishedName}.` : t('done.sub');
+    document.getElementById('summaryNextBtn').hidden = !next;
+    document.getElementById('summaryProgressBtn').hidden = !!next;
+    if (next) document.getElementById('summaryNextBtn').textContent = `Next: ${exName(next.exerciseType, next.exerciseName)}`;
+    document.getElementById('summaryHomeBtn').className = next ? 'rd-done-secondary' : 'rd-done-primary';
     const overlay = document.getElementById('sessionSummaryOverlay');
     if (overlay) overlay.style.display = 'flex';
   }
@@ -3172,10 +3152,7 @@ function manualCamExit() {
 
 function finishAndExit() {
   if (_manualCamSetData.length > 0) {
-    finishManualCamSession().then(() => {
-      doCleanExit();
-      showExercisesScreen();
-    });
+    finishManualCamSession().then(doCleanExit);
   } else {
     doCleanExit();
   }
@@ -3451,11 +3428,6 @@ function dailySetTarget(item) {
   return (item?.sets || 3) * frequencyCounts(item).perDay;
 }
 
-function weeklyTarget(item) {
-  const { perWeek, perDay } = frequencyCounts(item);
-  return perWeek * perDay;
-}
-
 function getFrequencyLabel(item) {
   // Tolerate being handed either an item or a bare legacy string.
   const src = (typeof item === 'string') ? { frequency: item } : item;
@@ -3485,33 +3457,6 @@ function setFrequencyValue(perWeekId, perDayId, item) {
     if (pick) pick.checked = true;
   });
 }
-
-// Thresholds use calibration convention: 0° = straight, higher = more bent.
-// flexAt: joint must bend TO or PAST this angle to count as flexed.
-// extendAt: joint must straighten TO or BELOW this angle to complete the rep.
-const EXERCISE_DEFAULTS = {
-  full_fist:         { metric:'angle', conditions:[{finger:'index',joint:'pip',flexAt:60,extendAt:15},{finger:'middle',joint:'pip',flexAt:60,extendAt:15},{finger:'ring',joint:'pip',flexAt:60,extendAt:15},{finger:'pinky',joint:'pip',flexAt:60,extendAt:15}], requireAll:true  },
-  hook_fist:         { metric:'angle', conditions:[{finger:'index',joint:'dip',flexAt:45,extendAt:15},{finger:'middle',joint:'dip',flexAt:45,extendAt:15},{finger:'ring',joint:'dip',flexAt:45,extendAt:15},{finger:'pinky',joint:'dip',flexAt:45,extendAt:15}], requireAll:true  },
-  tabletop_position: { metric:'angle', conditions:[{finger:'index',joint:'mcp',flexAt:50,extendAt:15},{finger:'middle',joint:'mcp',flexAt:50,extendAt:15},{finger:'ring',joint:'mcp',flexAt:50,extendAt:15},{finger:'pinky',joint:'mcp',flexAt:50,extendAt:15}], requireAll:true  },
-  index_flexion:     { metric:'angle', conditions:[{finger:'index', joint:'pip',flexAt:60,extendAt:15}], requireAll:false },
-  middle_flexion:    { metric:'angle', conditions:[{finger:'middle',joint:'pip',flexAt:60,extendAt:15}], requireAll:false },
-  ring_flexion:      { metric:'angle', conditions:[{finger:'ring',  joint:'pip',flexAt:60,extendAt:15}], requireAll:false },
-  pinky_flexion:     { metric:'angle', conditions:[{finger:'pinky', joint:'pip',flexAt:60,extendAt:15}], requireAll:false },
-  thumb_flexion:     { metric:'angle', conditions:[{finger:'thumb', joint:'mcp',flexAt:40,extendAt:12}], requireAll:false },
-  finger_flexion:    { metric:'angle', conditions:[{finger:'index',joint:'pip',flexAt:60,extendAt:15},{finger:'middle',joint:'pip',flexAt:60,extendAt:15},{finger:'ring',joint:'pip',flexAt:60,extendAt:15},{finger:'pinky',joint:'pip',flexAt:60,extendAt:15}], requireAll:false },
-  finger_extension:  { metric:'angle', conditions:[{finger:'index',joint:'mcp',flexAt:40,extendAt:10},{finger:'middle',joint:'mcp',flexAt:40,extendAt:10},{finger:'ring',joint:'mcp',flexAt:40,extendAt:10},{finger:'pinky',joint:'mcp',flexAt:40,extendAt:10}], requireAll:false },
-  grip_squeeze:      { metric:'angle', conditions:[{finger:'index',joint:'pip',flexAt:60,extendAt:15},{finger:'middle',joint:'pip',flexAt:60,extendAt:15},{finger:'ring',joint:'pip',flexAt:60,extendAt:15},{finger:'pinky',joint:'pip',flexAt:60,extendAt:15}], requireAll:true  },
-  thumb_index_opposition: { metric:'distance',  tipA:4,  tipB:8,  closeAt:0.08, openAt:0.25 },
-  thumb_opposition:       { metric:'distance',  tipA:4,  tipB:12, closeAt:0.08, openAt:0.25 },
-  finger_abduction:       { metric:'abduction', tipA:8,  tipB:20, spreadAt:0.30, closedAt:0.15 },
-  // New library exercises
-  straight_fist:         { metric:'angle', conditions:[{finger:'index',joint:'mcp',flexAt:50,extendAt:15},{finger:'index',joint:'pip',flexAt:60,extendAt:15},{finger:'middle',joint:'mcp',flexAt:50,extendAt:15},{finger:'middle',joint:'pip',flexAt:60,extendAt:15},{finger:'ring',joint:'mcp',flexAt:50,extendAt:15},{finger:'ring',joint:'pip',flexAt:60,extendAt:15},{finger:'pinky',joint:'mcp',flexAt:50,extendAt:15},{finger:'pinky',joint:'pip',flexAt:60,extendAt:15}], requireAll:true },
-  pip_blocking:          { metric:'angle', conditions:[{finger:'index',joint:'pip',flexAt:60,extendAt:15},{finger:'middle',joint:'pip',flexAt:60,extendAt:15},{finger:'ring',joint:'pip',flexAt:60,extendAt:15},{finger:'pinky',joint:'pip',flexAt:60,extendAt:15}], requireAll:false },
-  dip_blocking:          { metric:'angle', conditions:[{finger:'index',joint:'dip',flexAt:30,extendAt:10},{finger:'middle',joint:'dip',flexAt:30,extendAt:10}], requireAll:false },
-  thumb_ring_opposition:   { metric:'distance', tipA:4, tipB:16, closeAt:0.08, openAt:0.25 },
-  thumb_little_opposition: { metric:'distance', tipA:4, tipB:20, closeAt:0.08, openAt:0.25 },
-  index_middle_spread:     { metric:'abduction', tipA:8, tipB:12, spreadAt:0.20, closedAt:0.10 },
-};
 
 // Head-to-toe. The picker groups by category, and alphabetical/insertion order
 // made a therapist scroll past the ankle to reach the neck. Anything not listed
@@ -3621,50 +3566,12 @@ const PROTOCOL_CATALOG = [
   { id:'standing_side_bend',       cat:'Core / Trunk',       dr:10, ds:2, df:'daily', desc:'Standing, slide one hand down the side of the leg, then return upright.' },
 ];
 
-// b is pivot. pip uses [MCP, PIP, TIP] = composite flexion, matching legacy middle-finger behavior.
-const FINGER_LANDMARK_MAP = {
-  thumb:  { mcp:[0,2,3],   pip:[2,3,4],    dip:null        },
-  index:  { mcp:[0,5,6],   pip:[5,6,8],    dip:[6,7,8]     },
-  middle: { mcp:[0,9,10],  pip:[9,10,12],  dip:[10,11,12]  },
-  ring:   { mcp:[0,13,14], pip:[13,14,16], dip:[14,15,16]  },
-  pinky:  { mcp:[0,17,18], pip:[17,18,20], dip:[18,19,20]  },
-};
-
-// {a,b,c} format used by TAM calc
-const CALIB_FINGERS = Object.fromEntries(
-  Object.entries(FINGER_LANDMARK_MAP).map(([finger, joints]) => [
-    finger,
-    Object.fromEntries(
-      Object.entries(joints).map(([joint, arr]) => [
-        joint,
-        arr ? { a: arr[0], b: arr[1], c: arr[2] } : null,
-      ])
-    ),
-  ])
-);
-
-const SWEEP_JOINTS = Object.entries(CALIB_FINGERS).flatMap(([finger, joints]) =>
-  Object.entries(joints)
-    .filter(([, def]) => def)
-    .map(([joint, def]) => ({
-      key: `${finger}-${joint}`,
-      finger,
-      joint,
-      def,
-    }))
-);
-
 async function getProtocols(patientEmail) {
   const doc = await db.collection('protocols').doc(patientEmail).get();
   if (!doc.exists) return [];
   const data = doc.data();
   if (data.items) return data.items;
   return [{ id: 'legacy', ...data }]; // old flat format
-}
-
-async function getExistingProtocol(patientEmail) {
-  const protocols = await getProtocols(patientEmail);
-  return protocols.length > 0 ? protocols[0] : null;
 }
 
 async function deleteProtocol(patientEmail, protocolId) {
@@ -3685,7 +3592,6 @@ async function deleteProtocol(patientEmail, protocolId) {
     const protoBody = document.querySelector('#tps-protocol .tp-colsec-body');
     if (protoBody) {
       protoBody.innerHTML = buildProtocolForm(patientEmail, refreshed);
-      updateExerciseParamsUI('full_fist', null);
     } else {
       const snap = await db.collection('users').doc(patientEmail).get();
       if (snap.exists) showRealPatient({ email: patientEmail, ...snap.data() });
@@ -3701,7 +3607,6 @@ async function editProtocol(patientEmail, protocolId) {
   if (!p) return;
 
   editingProtocolId = protocolId;
-  editingPatientEmail = patientEmail;
   _protoPatientEmail = patientEmail;
 
   const modal = document.getElementById('addProtocolModal');
@@ -3719,7 +3624,6 @@ async function editProtocol(patientEmail, protocolId) {
   if (typeEl) typeEl.value = p.exerciseType;
   const exNameEl = document.getElementById('apmExName');
   if (exNameEl) exNameEl.value = p.exerciseName || exName(p.exerciseType) || '';
-  updateExerciseParamsUI(p.exerciseType, p.exerciseParams || null);
   apmShowForm();
 
   const repsEl = document.getElementById('protocolReps');
@@ -3753,22 +3657,6 @@ async function editProtocol(patientEmail, protocolId) {
     // Nothing saved on the item — offer the saved demo for this exercise.
     _demoApplyLibraryFor(p.exerciseType);
   }
-}
-
-function cancelEditProtocol() {
-  closeAddProtocol();
-}
-
-async function loadTrackedJoints(patientEmail) {
-  const doc = await db.collection('jointTracking').doc(patientEmail).get();
-  return doc.exists ? (doc.data().joints || []) : [];
-}
-
-async function saveTrackedJoints(patientEmail, joints) {
-  await db.collection('jointTracking').doc(patientEmail).set({
-    joints: [...joints],
-    updatedBy: currentUser?.email || ''
-  });
 }
 
 // ── Saved demo videos (per therapist, per exercise) ────────────────────────
@@ -4487,32 +4375,14 @@ async function assignProtocol() {
     exerciseType = newId;
   }
   document.getElementById('exerciseType').value = exerciseType;
-  const defaults = EXERCISE_DEFAULTS[exerciseType];
-
-  // Collect exerciseParams from the UI
-  let exerciseParams = null;
-  if (ANGLE_TRACKING_ENABLED) {
-    if (defaults && defaults.metric === 'angle') {
-      const conditionRows = document.querySelectorAll('#epConditionsList .ep-condition-row');
-      if (conditionRows.length === 0) { showNotice('Please add at least one joint condition.'); return; }
-      const conditions = Array.from(conditionRows).map(row => ({
-        finger:   row.querySelector('.ep-finger-select').value,
-        joint:    row.querySelector('.ep-joint-select').value,
-        flexAt:   parseFloat(row.querySelector('.ep-flex-at').value),
-        extendAt: parseFloat(row.querySelector('.ep-extend-at').value),
-      }));
-      const requireAllEl = document.getElementById('epRequireAll');
-      const requireAll   = requireAllEl ? requireAllEl.checked : (conditions.length > 1);
-      exerciseParams = { metric: 'angle', conditions, requireAll };
-    } else if (defaults && (defaults.metric === 'distance' || defaults.metric === 'abduction')) {
-      exerciseParams = { ...defaults };
-    }
-  }
 
   const reps = parseInt(document.getElementById('protocolReps').value);
   const sets = parseInt(document.getElementById('protocolSets').value);
   if (isNaN(reps) || reps < 1) { showNotice('Please enter a valid rep count.'); return; }
   if (isNaN(sets) || sets < 1) { showNotice('Please enter a valid set count.'); return; }
+
+  const apmErrEl = document.getElementById('apmAssignError');
+  if (apmErrEl) apmErrEl.style.display = 'none';
 
   // Upload demo video if a new blob was recorded/selected
   const submitBtn = document.getElementById('apmSubmitBtn');
@@ -4530,18 +4400,22 @@ async function assignProtocol() {
       demoVideoUrl = up ? up.url : null;
       demoStoragePath = up ? up.storagePath : null;
     }
-    if (demoVideoUrl) {
-      _demoThumbnailUrl = _getThumbnailUrl(demoVideoUrl);
-    } else {
-      console.warn('[Motus] Demo upload failed');
+    if (!demoVideoUrl) {
+      // Saving now would leave the patient without the video, and on an edit
+      // would also remove the one they already have. Keep the form open instead.
+      if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = origSubmitText; }
+      if (apmErrEl) {
+        apmErrEl.textContent = 'The demo video did not upload, so nothing was saved. Check your connection and save again, or remove the video.';
+        apmErrEl.style.display = 'block';
+      }
+      return;
     }
-    demoFromLibrary = !!demoVideoUrl && saveDemoToLibrary;
+    _demoThumbnailUrl = _getThumbnailUrl(demoVideoUrl);
+    demoFromLibrary = saveDemoToLibrary;
     if (submitBtn) submitBtn.disabled = false;
   }
 
-  // F-011: disable submit and clear any previous error before the Firestore write
-  const apmErrEl = document.getElementById('apmAssignError');
-  if (apmErrEl) apmErrEl.style.display = 'none';
+  // F-011: disable submit before the Firestore write
   if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = t('th.assignSaving'); }
 
   let saveOk = false;
@@ -4568,13 +4442,11 @@ async function assignProtocol() {
         if (demoVideoUrl !== undefined) edited.demoVideoUrl = demoVideoUrl;
         if (demoVideoUrl && demoFromLibrary) edited.demoFromLibrary = true;
         else delete edited.demoFromLibrary;
-        if (exerciseParams) edited.exerciseParams = exerciseParams;
-        else delete edited.exerciseParams;
+        delete edited.exerciseParams;
         return edited;
       });
       await db.collection('protocols').doc(patientEmail).set({ items: updated });
       editingProtocolId = null;
-      editingPatientEmail = null;
     } else {
       // Add mode — append a new protocol item
       const newItem = {
@@ -4591,7 +4463,6 @@ async function assignProtocol() {
       };
       if (demoVideoUrl) newItem.demoVideoUrl = demoVideoUrl;
       if (demoVideoUrl && demoFromLibrary) newItem.demoFromLibrary = true;
-      if (exerciseParams) newItem.exerciseParams = exerciseParams;
       await db.collection('protocols').doc(patientEmail).set({ items: [...existing, newItem] });
     }
     logAnalyticsEvent('protocol_assigned', { exercise_type: exerciseType });
@@ -4676,46 +4547,10 @@ function formatProtocol(p) {
   const dateStr = p.assignedAt ? new Date(p.assignedAt).toLocaleDateString('en-US', { month:'short', day:'numeric', year:'numeric' }) : '';
   const editedStr = p.editedAt ? ` · Edited ${new Date(p.editedAt).toLocaleDateString('en-US', { month:'short', day:'numeric', year:'numeric' })}` : '';
 
-  // Build exercise params summary
-  let paramsHTML = '';
-  const ep = p.exerciseParams;
-  if (ep && ep.metric === 'angle' && ep.conditions) {
-    const condStrs = ep.conditions.map(c =>
-      `<div class="proto-cond-row">
-        <span class="proto-cond-finger">${c.finger.charAt(0).toUpperCase() + c.finger.slice(1)}</span>
-        <span class="proto-cond-joint">${c.joint.toUpperCase()}</span>
-        <span class="proto-cond-range"><span class="proto-range-flex">${c.flexAt}°</span> → <span class="proto-range-ext">${c.extendAt}°</span></span>
-      </div>`
-    );
-    paramsHTML = `<div class="proto-params-box">
-      <div class="proto-params-title">Joint Conditions</div>
-      ${condStrs.join('')}
-      ${ep.conditions.length > 1 ? `<div class="proto-require-note">${ep.requireAll ? 'All joints required simultaneously' : 'Any single joint counts'}</div>` : ''}
-    </div>`;
-  } else if (ep && ep.metric === 'distance') {
-    paramsHTML = `<div class="proto-params-box"><div class="proto-params-title">Distance-based rep counting</div></div>`;
-  } else if (ep && ep.metric === 'abduction') {
-    paramsHTML = `<div class="proto-params-box"><div class="proto-params-title">Abduction / spread measurement</div></div>`;
-  }
-
   return `
     <div class="proto-detail-line">${p.reps} reps × ${p.sets} sets · ${getFrequencyLabel(p)}</div>
-    ${paramsHTML}
     ${p.notes ? `<p class="proto-notes">"${escapeHtml(p.notes)}"</p>` : ''}
     <p class="proto-meta">${escapeHtml(p.assignedBy)}${dateStr ? ` · ${dateStr}` : ''}${editedStr}</p>`;
-}
-
-async function loadPatientProtocol() {
-  if (!currentUser) return;
-  const protocol  = selectedProtocol || await getExistingProtocol(currentUser.email);
-  if (!protocol) return;
-  TARGET_REPS = protocol.reps;
-  totalSets   = protocol.sets || 3;
-  // Populate camera header with exercise info
-  const nameEl = document.getElementById('camExerciseName');
-  const setEl  = document.getElementById('camSetLabel');
-  if (nameEl) nameEl.textContent = exName(protocol.exerciseType, protocol.exerciseName);
-  if (setEl)  setEl.textContent  = `Set 1 of ${totalSets}`;
 }
 
 function setPatientNav(idx) {
@@ -4730,87 +4565,6 @@ async function showPatientHome() {
   setPatientNav(0);
   showScreen('patientScreen');
   await updatePatientHomeScreen();
-}
-
-async function showExercisesScreen() {
-  const [protocols, allSessions] = currentUser
-    ? await Promise.all([getProtocols(currentUser.email), getPatientSessions(currentUser.email)])
-    : [[], []];
-  const inner = document.getElementById('exercisesScreenInner');
-  if (!inner) return;
-
-  if (protocols.length === 0) {
-    inner.innerHTML = `
-      <div class="rd-empty">
-        <p class="rd-empty-title">${t('ex.emptyTitle')}</p>
-        <p class="rd-empty-sub">${t('ex.emptySub')}</p>
-      </div>`;
-    const _exSub = document.getElementById('exSubtitle');
-    if (_exSub) _exSub.textContent = '';
-    showScreen('exercisesScreen');
-    return;
-  }
-
-  // Count today's completed sets per protocolId
-  const today = new Date().toDateString();
-  const doneById = {};
-  allSessions
-    .filter(s => s.protocolId && new Date(s.date).toDateString() === today)
-    .forEach(s => { 
-      if (s.setData && s.setData.length > 0) {
-        doneById[s.protocolId] = (doneById[s.protocolId] || 0) + s.setData.length;
-      } else {
-        doneById[s.protocolId] = (doneById[s.protocolId] || 0) + 1;
-      }
-    });
-
-  _exercisesProtocols = protocols;
-  _exercisesDoneById = doneById;
-
-  const _exSub = document.getElementById('exSubtitle');
-  if (_exSub) _exSub.textContent = t('ex.assignedByTherapist');
-
-  const EXS_COLLAPSED_MAX = 3;
-  const chevron = '<svg class="rd-ex-chevron" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>';
-  const cards = protocols.map((p, i) => {
-    const doneSets = doneById[p.id] || 0;
-    const totalSetsNeeded = dailySetTarget(p);
-    const isDone = doneSets >= totalSetsNeeded;
-    const badge = isDone ? `<span class="rd-ex-badge done">${t('ex.done')}</span>`
-      : doneSets > 0 ? `<span class="rd-ex-badge partial">${doneSets}/${totalSetsNeeded}</span>` : '';
-    const meta = t('ex.repsSets', { reps: p.reps, sets: p.sets, freq: getFrequencyLabel(p) });
-    const nameHtml = `<div class="rd-ex-name">${escapeHtml(exName(p.exerciseType, p.exerciseName))}${badge}</div>`;
-    if (p.demoVideoUrl) {
-      return `<div class="rd-ex-card" onclick="startSessionByIndex(${i})">
-        <div class="rd-ex-thumb"><div class="rd-ex-play"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></div><span class="rd-ex-duration">${t('ex.demo')}</span></div>
-        <div class="rd-ex-row"><div class="rd-ex-body">${nameHtml}<div class="rd-ex-meta">${meta}</div></div>${chevron}</div>
-      </div>`;
-    }
-    return `<div class="rd-ex-card" onclick="startSessionByIndex(${i})">
-      <div class="rd-ex-row"><div class="rd-ex-noicon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 16v1a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2"/><path d="M10 5H14a2 2 0 0 1 2 2v3.34l1 1L23 7v10"/><line x1="1" y1="1" x2="23" y2="23"/></svg></div><div class="rd-ex-body">${nameHtml}<div class="rd-ex-meta">${meta} · ${t('ex.noDemo')}</div></div>${chevron}</div>
-    </div>`;
-  });
-  const showToggle = protocols.length > EXS_COLLAPSED_MAX + 1;
-  inner.innerHTML = `<div id="exsList">
-    ${cards.map((c, i) => showToggle && i >= EXS_COLLAPSED_MAX ? c.replace('class="rd-ex-card', 'class="rd-ex-card rd-ex-hidden') : c).join('')}
-  </div>
-  ${showToggle ? `<button class="rd-toggle-btn" onclick="toggleExerciseList()">${t('ex.showAll', { n: protocols.length })}</button>` : ''}`;
-
-  showScreen('exercisesScreen');
-}
-
-function toggleExerciseList() {
-  const list = document.getElementById('exsList');
-  const btn = document.querySelector('.rd-toggle-btn');
-  if (!list || !btn) return;
-  const hidden = list.querySelectorAll('.rd-ex-hidden');
-  if (hidden.length) {
-    hidden.forEach(el => el.classList.remove('rd-ex-hidden'));
-    btn.textContent = t('ex.showLess');
-  } else {
-    list.querySelectorAll('.rd-ex-card').forEach((el, i) => { if (i >= 3) el.classList.add('rd-ex-hidden'); });
-    btn.textContent = t('ex.showAll', { n: list.querySelectorAll('.rd-ex-card').length });
-  }
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
@@ -4834,6 +4588,15 @@ function sessionPainValue(s) {
     return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
   }
   return num(s.pain);
+}
+
+// Midnight at the start of the last 7 calendar days, today included. Counting back
+// 168 hours instead reaches into an eighth day, which could read "8 of 7".
+function startOfLast7Days() {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - 6);
+  return d;
 }
 
 // Mean pain across sessions, skipping any with no pain recorded. Returns null
@@ -4943,18 +4706,6 @@ async function reviewMarkAll() {
   closeReviewDialog();
 }
 
-function openSidebar() {
-  document.getElementById('therapistSidebar').classList.add('open');
-  document.getElementById('sidebarBackdrop').classList.add('open');
-  document.querySelector('.tp-hamburger')?.setAttribute('aria-expanded', 'true');
-}
-
-function closeSidebar() {
-  document.getElementById('therapistSidebar')?.classList.remove('open');
-  document.getElementById('sidebarBackdrop')?.classList.remove('open');
-  document.querySelector('.tp-hamburger')?.setAttribute('aria-expanded', 'false');
-}
-
 // Sessions are fetched once, when the list is built — nothing re-queries them, so
 // a session a patient finishes afterwards never shows up until a full page reload.
 // This re-runs the load in place.
@@ -4990,12 +4741,16 @@ async function refreshPatientList() {
   }
 }
 
+// The signed-in person's name, wherever it is on screen.
+function showOwnName() {
+  const name = currentUser?.name || '';
+  document.getElementById('patientDisplayName').textContent = name;
+  document.getElementById('thRailName').textContent = name || 'Therapist';
+  document.getElementById('thRailAvatar').textContent = (name || 'T').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
+}
+
 async function loadConnectedPatients() {
-  // Redesign: fill the nav-rail identity (name + initials)
-  const _rn = document.getElementById('thRailName');
-  const _ra = document.getElementById('thRailAvatar');
-  if (_rn && currentUser) _rn.textContent = currentUser.name || 'Therapist';
-  if (_ra && currentUser) _ra.textContent = (currentUser.name || 'T').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
+  showOwnName();
 
   const container = document.getElementById('patientRows');
   if (!container) return;
@@ -5127,7 +4882,6 @@ function buildPatientRow(r) {
   btn.onclick = () => {
     document.querySelectorAll('.patient-row').forEach(x => x.classList.remove('patient-row--active'));
     btn.classList.add('patient-row--active');
-    closeSidebar();
     showRealPatient(patient);
   };
   return btn;
@@ -5227,10 +4981,10 @@ async function getPatientSessions(patientEmail) {
 function makeCollapsible(id, title, bodyHTML, open) {
   return `
     <div class="tp-colsec${open ? '' : ' collapsed'}" id="tps-${id}">
-      <div class="tp-colsec-hdr" onclick="toggleTpSection('tps-${id}')">
+      <button type="button" class="tp-colsec-hdr" aria-expanded="${!!open}" onclick="toggleTpSection('tps-${id}')">
         <span class="tp-colsec-title">${title}</span>
-        <span class="tp-colsec-arrow">▾</span>
-      </div>
+        <span class="tp-colsec-arrow" aria-hidden="true">▾</span>
+      </button>
       <div class="tp-colsec-body">${bodyHTML}</div>
     </div>`;
 }
@@ -5238,8 +4992,9 @@ function makeCollapsible(id, title, bodyHTML, open) {
 function toggleTpSection(id) {
   const el = document.getElementById(id);
   if (!el) return;
-  el.classList.toggle('collapsed');
-  if (el.classList.contains('collapsed')) resetSessionHistoryCap(el);
+  const collapsed = el.classList.toggle('collapsed');
+  el.querySelector('.tp-colsec-hdr').setAttribute('aria-expanded', String(!collapsed));
+  if (collapsed) resetSessionHistoryCap(el);
   // Let Chart.js redraw if a chart section was just revealed
   window.dispatchEvent(new Event('resize'));
 }
@@ -5263,8 +5018,7 @@ async function showRealPatient(patient) {
   const reviewBtnHtml = `<button class="tp-btn" onclick="openReviewDialog('${escJsAttr(patient.email)}')"${toReview ? ` aria-label="${t('th.review')}, ${toReview}"` : ''}>${t('th.review')}${toReview ? `<span class="pd-btn-badge">${toReview}</span>` : ''}</button>`;
 
   // Vitals
-  const sevenDaysAgo = new Date(Date.now() - 7 * 86400000);
-  const recent7 = sessions.filter(s => new Date(s.date) > sevenDaysAgo);
+  const recent7 = sessions.filter(s => new Date(s.date) >= startOfLast7Days());
   // Count distinct workout DAYS, not raw docs: the app writes one session doc per
   // exercise, so 3 exercises/day for 6 days would otherwise read as "18 sessions"
   // instead of the meaningful "6 days worked out this week".
@@ -5285,43 +5039,18 @@ async function showRealPatient(patient) {
   const safeEmail = escJsAttr(patient.email);
   const safeName = escJsAttr(patient.name);
 
-  // Prior week for deltas
-  const fourteenAgo = new Date(Date.now() - 14 * 86400000);
-  const priorW = sessions.filter(s => { const d = new Date(s.date); return d > fourteenAgo && d <= sevenDaysAgo; });
-  const priorAdhResultT = calcCompliance(sessions, protocols, 1, { nameFn: exName });
-  const priorAdhT = priorAdhResultT.overall;
-  const adhDeltaT = adherence - priorAdhT;
-  const _priorPainNumT = avgPainOf(priorW);
-  const priorPainT = _priorPainNumT === null ? null : _priorPainNumT.toFixed(1);
-  const painDeltaT = (avgPain7d !== '-' && priorPainT !== null) ? (parseFloat(avgPain7d) - parseFloat(priorPainT)).toFixed(1) : null;
-
   // Day-one grace: a brand-new plan isn't scoreable yet — show neutral, not a red 0%.
   const adhJustStarted = adhResultT.justStarted;
   const adhColor = adhJustStarted
     ? '#64748B'
     : (adherence >= 80 ? '#059669' : adherence >= 50 ? '#D97706' : '#DC2626');
-  const adhDeltaHtml = (!adhJustStarted && adhDeltaT !== 0) ? `<span class="pd-vital-delta" style="color:${adhDeltaT > 0 ? '#059669' : '#64748B'}">${adhDeltaT > 0 ? '+' : ''}${adhDeltaT}% vs last week</span>` : '';
-  const adhBreakdownHtml = adhResultT.exercises.length > 0
-    ? '<div class="pd-adh-breakdown">' + adhResultT.exercises.map(function(e) {
-        // expected === 0 means nothing was due yet (day-one grace). Rendering the
-        // raw fraction here prints "1/0" for a patient who trained ahead of pace;
-        // the per-exercise table already shows "Not due yet" for the same state.
-        const detail = e.justStarted
-          ? 'Just started'
-          : e.expected === 0
-            ? 'Not due yet'
-            : (e.actual + '/' + e.expected + (e.missed > 0 ? ' (' + e.missed + ' missed)' : ''));
-        return '<div class="pd-adh-row"><span class="pd-adh-name">' + escapeHtml(e.name) + '</span><span class="pd-adh-detail">' + detail + '</span></div>';
-      }).join('') + '</div>'
-    : '';
-  const painDeltaHtml = painDeltaT !== null && parseFloat(painDeltaT) !== 0 ? `<span class="pd-vital-delta" style="color:${parseFloat(painDeltaT) < 0 ? '#059669' : '#64748B'}">${parseFloat(painDeltaT) > 0 ? '+' : ''}${painDeltaT} vs last week</span>` : '';
-
   // Protocol rows
   const protocolRowsHtml = protocols.length === 0
     ? '<li class="pd-protocol-row"><div class="pd-protocol-meta"><div class="pd-protocol-name" style="color:var(--th-muted)">No exercises assigned yet.</div></div></li>'
     : protocols.map(p => {
         const exLabel = exName(p.exerciseType, p.exerciseName);
         const dose = `${p.sets || 3} \xD7 ${p.reps || 10}`;
+        const often = getFrequencyLabel(p);
         const note = p.notes || '';
         const pid = escJsAttr(p.id || '');
         return `<li class="pd-protocol-row">
@@ -5329,7 +5058,7 @@ async function showRealPatient(patient) {
             <div class="pd-protocol-name">${escapeHtml(exLabel)}</div>
             ${note ? `<div class="pd-protocol-params">${escapeHtml(note)}</div>` : ''}
           </div>
-          <span class="pd-protocol-dose">${dose}</span>
+          <span class="pd-protocol-dose">${dose}<span class="pd-protocol-often">${often}</span></span>
           <div class="pd-protocol-actions">
             <button class="pd-row-btn" onclick="editProtocol('${safeEmail}','${pid}')" aria-label="Edit exercise">Edit</button>
             <button class="pd-row-btn pd-row-btn-danger" onclick="deleteProtocol('${safeEmail}','${pid}')" aria-label="Remove exercise">Remove</button>
@@ -5342,6 +5071,7 @@ async function showRealPatient(patient) {
   const painData = chartSessions.map(s => sessionPainValue(s));
   const labels = buildChartLabels(chartSessions);
 
+  window._chartSummary = () => buildPatientSummary(patient, sessions, protocols);
   panel.innerHTML = `
     <div class="patient-detail">
       <header class="pd-header">
@@ -5349,13 +5079,14 @@ async function showRealPatient(patient) {
         <div class="pd-header-meta">
           <h1 class="pd-name">${escapeHtml(patient.name)}</h1>
           <div class="pd-sub">
-            <span>${protocols.length > 0 ? (protocols[0].protocolName || protocols[0].exerciseName || 'Protocol') : 'No protocol'}</span>
+            <span>${protocols.length} exercise${protocols.length !== 1 ? 's' : ''}</span>
             <span class="pd-dot" aria-hidden="true">&middot;</span>
-            <span>${sessions.length} session${sessions.length !== 1 ? 's' : ''} (90d)</span>
+            <span>${sessions.length} session${sessions.length !== 1 ? 's' : ''} in 90 days</span>
           </div>
         </div>
         <div class="pd-header-actions">
           ${reviewBtnHtml}
+          <button class="tp-btn" onclick="copyPatientSummary()">Copy summary</button>
           <button class="tp-btn" id="pdMsgBtn" onclick="toggleMessagePanel('${safeEmail}','${escJsAttr(patient.name || '')}')">Message<span class="pd-btn-badge" id="pdMsgBadge" hidden></span></button>
         </div>
       </header>
@@ -5431,19 +5162,58 @@ async function showRealPatient(patient) {
   loadClinicalNotes(patient.email);
 
   applyUnreadUI();
-  updateExerciseParamsUI(null, null);
+}
+
+// A plain-text week for the therapist to paste into the clinic's own notes.
+function buildPatientSummary(patient, sessions, protocols) {
+  const day = d => new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  const from = startOfLast7Days();
+  const recent = sessions.filter(s => new Date(s.date) >= from);
+  // One entry per set, so a single painful set is not hidden by the session's average.
+  const sets = recent.flatMap(s => (s.setData?.length ? s.setData : [s]).map(x => ({
+    name: exName(s.exerciseType), date: s.date, notes: (x.notes || '').trim(),
+    pain: x.pain === null || x.pain === undefined || x.pain === '' ? null : Number(x.pain),
+  })));
+  const rated = sets.filter(x => x.pain !== null);
+  const worst = rated.reduce((a, b) => (a && a.pain >= b.pain ? a : b), null);
+  const avg = avgPainOf(recent);
+  const days = new Set(recent.map(s => localDayKey(s.date))).size;
+  const last = sessions[sessions.length - 1];
+
+  const lines = [
+    `${patient.name}: home exercise, ${day(from)} to ${day(new Date())}`,
+    `Exercised on ${days} of the last 7 days. ${last ? `Last session ${day(last.date)}.` : 'No sessions yet.'}`,
+    avg === null ? 'No pain ratings in this period.'
+      : `Pain reported by patient (0 to 10): average ${avg.toFixed(1)}, highest ${worst.pain} (${worst.name}, ${day(worst.date)}).`,
+    '',
+    protocols.length ? 'Prescribed:' : 'No exercises prescribed.',
+    ...protocols.map(p => {
+      const done = recent.filter(s => s.exerciseType === p.exerciseType);
+      const pain = avgPainOf(done);
+      return `- ${exName(p.exerciseType, p.exerciseName)}, ${p.sets || 3} x ${p.reps || 10}, ${getFrequencyLabel(p).toLowerCase()}: `
+        + `${done.length} session${done.length === 1 ? '' : 's'} done${pain === null ? '' : `, average pain ${pain.toFixed(1)}`}`;
+    }),
+  ];
+  const comments = sets.filter(x => x.notes);
+  if (comments.length) {
+    lines.push('', 'Patient comments:', ...comments.map(x => `- ${day(x.date)}, ${x.name}: ${x.notes}`));
+  }
+  return lines.join('\n');
+}
+
+async function copyPatientSummary() {
+  try {
+    await navigator.clipboard.writeText(window._chartSummary());
+    showNotice('Summary of the last 7 days copied. Paste it into your notes.', 'success');
+  } catch (e) {
+    console.error('[Motus] copy summary failed:', e);
+    showNotice('Your browser did not allow copying.');
+  }
 }
 
 function selectPatient(email) {
   const row = document.querySelector(`.patient-row[data-patient-email="${CSS.escape(email)}"]`);
   if (row) row.click();
-}
-
-function assignExercisesTo(email) {
-  // Find patient name from the sidebar row and open add-protocol modal
-  const row = document.querySelector(`.patient-row[data-patient-email="${CSS.escape(email)}"]`);
-  const name = row?.querySelector('.patient-row-name')?.textContent || email;
-  openAddProtocol(email, name);
 }
 
 
@@ -5623,21 +5393,6 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') saveClinicalNotes();
 });
 
-function toggleShExpand(id) {
-  document.getElementById(id)?.classList.toggle('sh-expanded');
-}
-
-const SH_PAGE_SIZE = 15;
-let shVisibleCount = SH_PAGE_SIZE;
-
-function shLoadMore() {
-  shVisibleCount += SH_PAGE_SIZE;
-  const body = document.querySelector('#tps-history .tp-colsec-body');
-  if (body && window._lastHistorySessions) {
-    body.innerHTML = buildSessionHistory(window._lastHistorySessions, window._lastHistoryPatientName);
-  }
-}
-
 function buildSessionHistory(sessions, patientName) {
   window._lastHistorySessions   = sessions;
   window._lastHistoryPatientName = patientName || '';
@@ -5805,7 +5560,6 @@ function buildProtocolList(patientEmail, protocols) {
 async function openAddProtocol(patientEmail, patientName) {
   _protoPatientEmail = patientEmail;
   editingProtocolId = null;
-  editingPatientEmail = null;
   await _apmLoadCustomExercises();
   const modal = document.getElementById('addProtocolModal');
   if (!modal) return;
@@ -5827,7 +5581,6 @@ async function openAddProtocol(patientEmail, patientName) {
   modal.style.display = 'flex';
   document.body.style.overflow = 'hidden';
   _apmRenderLibrary('');
-  updateExerciseParamsUI(null, null);
   _demoMount('apmDemoCol', 'apm');
   _demoBlob = null;
   _demoExistingVideoUrl = null;
@@ -5842,197 +5595,9 @@ function closeAddProtocol() {
   if (modal) modal.style.display = 'none';
   document.body.style.overflow = '';
   editingProtocolId = null;
-  editingPatientEmail = null;
   _protoPatientEmail = null;
-  if (_bulkAssignMode) {
-    _bulkAssignMode = false;
-    const patSection = document.getElementById('bapPatientSection');
-    if (patSection) patSection.style.display = 'none';
-  }
   _demoCleanup();
   _demoSetState('initial');
-}
-
-async function openBulkAssign() {
-  _bulkAssignMode = true;
-  _protoPatientEmail = null;
-  editingProtocolId = null;
-  editingPatientEmail = null;
-  await _apmLoadCustomExercises();
-  const modal = document.getElementById('addProtocolModal');
-  if (!modal) return;
-  document.getElementById('apmPatientName').textContent = 'For several patients';
-  _apmResetFooter('Assign to Selected', bulkAssignProtocol);
-  const repsEl  = document.getElementById('protocolReps');
-  const setsEl  = document.getElementById('protocolSets');
-  const notesEl = document.getElementById('protocolNotes');
-  const typeEl  = document.getElementById('exerciseType');
-  if (repsEl)  repsEl.value  = 10;
-  if (setsEl)  setsEl.value  = 3;
-  setFrequencyValue('protocolPerWeek', 'protocolPerDay', null);
-  if (notesEl) notesEl.value = '';
-  if (typeEl)  typeEl.value  = '';
-  document.getElementById('apmExName').value = '';
-  const searchEl = document.getElementById('apmSearch');
-  if (searchEl) searchEl.value = '';
-  const patSection = document.getElementById('bapPatientSection');
-  if (patSection) patSection.style.display = 'block';
-  await _bapLoadPatients();
-  _bapUpdateSubmitBtn();
-  modal.style.display = 'flex';
-  document.body.style.overflow = 'hidden';
-  _apmRenderLibrary('');
-  updateExerciseParamsUI(null, null);
-  _demoMount('apmDemoCol', 'apm');
-  _demoBlob = null;
-  _demoExistingVideoUrl = null;
-  _demoFromLibrary = false;
-  _demoSaveToLibraryDefault = true;
-  _demoSetState('initial');
-  apmShowPicker();
-}
-
-async function _bapLoadPatients() {
-  const listEl = document.getElementById('bapPatientsList');
-  if (!listEl) return;
-  const selectAll = document.getElementById('bapSelectAll');
-  if (selectAll) selectAll.checked = false;
-  const patients = await getConnectedPatients(currentUser.email);
-  if (!patients.length) {
-    listEl.innerHTML = '<div class="bap-no-patients">No connected patients</div>';
-    return;
-  }
-  listEl.innerHTML = patients.map(p => `
-    <label class="bap-patient-row">
-      <input type="checkbox" class="bap-patient-cb" value="${escapeHtml(p.email)}" onchange="_bapUpdateSubmitBtn()">
-      <span class="bap-patient-name">${escapeHtml(p.name)}</span>
-    </label>
-  `).join('');
-}
-
-function bapToggleAll(checked) {
-  document.querySelectorAll('.bap-patient-cb').forEach(cb => { cb.checked = checked; });
-  _bapUpdateSubmitBtn();
-}
-
-function bapFilterPatients(query) {
-  const q = query.toLowerCase().trim();
-  document.querySelectorAll('.bap-patient-row').forEach(row => {
-    const name = row.querySelector('.bap-patient-name')?.textContent.toLowerCase() || '';
-    row.style.display = !q || name.includes(q) ? '' : 'none';
-  });
-}
-
-function _bapUpdateSubmitBtn() {
-  const count = document.querySelectorAll('.bap-patient-cb:checked').length;
-  const btn = document.getElementById('apmSubmitBtn');
-  if (!btn) return;
-  btn.textContent = count > 0 ? `Assign to ${count} patient${count !== 1 ? 's' : ''}` : 'Assign to Selected';
-}
-
-async function bulkAssignProtocol() {
-  const selected = Array.from(document.querySelectorAll('.bap-patient-cb:checked')).map(cb => cb.value);
-  if (!selected.length) { showNotice('Select at least one patient.'); return; }
-  const exerciseType = document.getElementById('exerciseType').value;
-  if (!exerciseType) { showNotice('Please select an exercise.'); return; }
-  const defaults = EXERCISE_DEFAULTS[exerciseType];
-  let exerciseParams = null;
-  if (ANGLE_TRACKING_ENABLED) {
-    if (defaults && defaults.metric === 'angle') {
-      const conditionRows = document.querySelectorAll('#epConditionsList .ep-condition-row');
-      if (conditionRows.length === 0) { showNotice('Please add at least one joint condition.'); return; }
-      const conditions = Array.from(conditionRows).map(row => ({
-        finger:   row.querySelector('.ep-finger-select').value,
-        joint:    row.querySelector('.ep-joint-select').value,
-        flexAt:   parseFloat(row.querySelector('.ep-flex-at').value),
-        extendAt: parseFloat(row.querySelector('.ep-extend-at').value),
-      }));
-      const requireAllEl = document.getElementById('epRequireAll');
-      exerciseParams = { metric: 'angle', conditions, requireAll: requireAllEl ? requireAllEl.checked : conditions.length > 1 };
-    } else if (defaults && (defaults.metric === 'distance' || defaults.metric === 'abduction')) {
-      exerciseParams = { ...defaults };
-    }
-  }
-  const reps = parseInt(document.getElementById('protocolReps').value);
-  const sets = parseInt(document.getElementById('protocolSets').value);
-  if (isNaN(reps) || reps < 1) { showNotice('Please enter a valid rep count.'); return; }
-  if (isNaN(sets) || sets < 1) { showNotice('Please enter a valid set count.'); return; }
-  const freq  = readFrequencyValue('protocolPerWeek', 'protocolPerDay');
-  const notes = document.getElementById('protocolNotes').value.trim();
-  const submitBtn = document.getElementById('apmSubmitBtn');
-  const origSubmitText = submitBtn ? submitBtn.textContent : null;
-  if (submitBtn) submitBtn.disabled = true;
-
-  try {
-    // Upload demo once, reuse URL across all patients. An auto-filled saved demo
-    // needs no upload at all — its URL is already there.
-    let demoVideoUrl = _demoExistingVideoUrl || null;
-    let demoFromLibrary = _demoFromLibrary;
-    let demoStoragePath = null;
-    const saveDemoToLibrary = !!document.getElementById('apmDemoSaveToLibrary')?.checked;
-    if (_demoBlob) {
-      if (submitBtn) submitBtn.textContent = 'Uploading demo...';
-      {
-        const up = await uploadVideoToStorage(_demoBlob, `demos/${currentUser.email}/${Date.now()}.webm`);
-        demoVideoUrl = up ? up.url : null;
-        demoStoragePath = up ? up.storagePath : null;
-      }
-      demoFromLibrary = !!demoVideoUrl && saveDemoToLibrary;
-      if (submitBtn) submitBtn.textContent = 'Assigning...';
-    }
-
-    let successCount = 0;
-    const failedEmails = [];
-    const now = Date.now();
-    for (const patientEmail of selected) {
-      try {
-        const existing = await getProtocols(patientEmail);
-        const newItem = {
-          id:           (now + successCount).toString(),
-          exerciseType,
-          reps,
-          sets,
-          ...freq,
-          notes,
-          assignedBy:   currentUser.name,
-          assignedAt:   new Date().toISOString()
-        };
-        if (demoVideoUrl) newItem.demoVideoUrl = demoVideoUrl;
-        if (demoVideoUrl && demoFromLibrary) newItem.demoFromLibrary = true;
-        if (exerciseParams) newItem.exerciseParams = exerciseParams;
-        await db.collection('protocols').doc(patientEmail).set({ items: [...existing, newItem] });
-        writeAuditLog('protocol_created', patientEmail);
-        successCount++;
-      } catch (e) {
-        // F-012: record which patients failed instead of silently skipping
-        failedEmails.push(patientEmail);
-      }
-    }
-    // Publish the saved demo and push it to anyone already on it who wasn't in
-    // this batch (the batch already got the new URL written above).
-    if (_demoBlob && demoVideoUrl && demoFromLibrary) {
-      if (submitBtn) submitBtn.textContent = 'Updating saved demo...';
-      try {
-        await _saveLibraryDemo(exerciseType, demoVideoUrl, demoStoragePath);
-        await _fanOutLibraryDemo(exerciseType, demoVideoUrl, selected);
-      } catch (e) {
-        console.warn('[Motus] saved demo update failed', e);
-      }
-    }
-
-    // F-012: report failed patients alongside the success count
-    if (failedEmails.length > 0) {
-      showNotice(t('th.bulkAssignFailed', { emails: failedEmails.join(', ') }) + '\n\n' + t('th.bulkAssignPartial', { ok: successCount, total: selected.length }));
-    } else {
-      showNotice(t('th.bulkAssignSuccess', { count: successCount }), 'success');
-    }
-  } catch (err) {
-    console.error('[Motus] bulkAssignProtocol failed', err);
-    showNotice(t('th.bulkAssignError'));
-  } finally {
-    if (submitBtn) { submitBtn.disabled = false; if (origSubmitText) submitBtn.textContent = origSubmitText; }
-    closeAddProtocol();
-  }
 }
 
 function _apmRenderLibrary(query) {
@@ -6100,7 +5665,6 @@ function apmSelectExercise(id) {
   document.getElementById('protocolReps').value = entry.dr;
   document.getElementById('protocolSets').value = entry.ds;
   setFrequencyValue('protocolPerWeek', 'protocolPerDay', entry);
-  updateExerciseParamsUI(id, null);
   // Auto-fill this therapist's saved demo for the exercise, if they have one.
   _demoApplyLibraryFor(id);
   apmShowForm();
@@ -6203,6 +5767,8 @@ async function _apmLoadCustomExercises() {
             orig.dr = edited[id].dr ?? orig.dr;
             orig.ds = edited[id].ds ?? orig.ds;
             orig.df = edited[id].df ?? orig.df;
+            orig.perWeek = edited[id].perWeek ?? orig.perWeek;
+            orig.perDay = edited[id].perDay ?? orig.perDay;
             orig.desc = edited[id].desc ?? orig.desc;
             if (edited[id].name) exerciseLabels[id] = edited[id].name;
           }
@@ -6234,8 +5800,14 @@ async function loadTherapistLibrary() {
       await db.collection('therapistLibrary').doc(auth.currentUser.email).set(_plTherapistData, { merge: true });
     }
   } catch (e) {
-    _plTherapistData = { customExercises: [], hiddenIds: [], editedBuiltIns: [] };
+    // Never carry on with an empty library: saving writes the whole document,
+    // so the next save would erase the therapist's own exercises.
+    console.error('[Motus] library load failed:', e);
+    closeProtocolLibrary();
+    showNotice('The exercise library could not be opened. Check your connection and try again.');
+    return false;
   }
+  return true;
 }
 
 function buildProtocolLibrary() {
@@ -6243,6 +5815,7 @@ function buildProtocolLibrary() {
   const edited = {};
   (_plTherapistData.editedBuiltIns || []).forEach(e => { edited[e.id] = e; });
   const custom = (_plTherapistData.customExercises || []).map(e => ({ ...e, _isCustom: true }));
+  custom.forEach(e => { exerciseLabels[e.id] = e.name; });
 
   const builtInMap = {};
   PROTOCOL_CATALOG.forEach(e => { builtInMap[e.id] = { ...e }; });
@@ -6280,7 +5853,8 @@ function openProtocolLibrary() {
   if (hh) hh.classList.remove('open');
   const hl = document.getElementById('plHiddenList');
   if (hl) hl.style.display = 'none';
-  loadTherapistLibrary().then(() => {
+  loadTherapistLibrary().then(loaded => {
+    if (!loaded) return;
     buildProtocolLibrary();
     plRender();
   });
@@ -6420,7 +5994,7 @@ function plEnterCreateMode() {
   document.getElementById('plNewExDesc').value = '';
   document.getElementById('plNewExReps').value = 10;
   document.getElementById('plNewExSets').value = 3;
-  document.getElementById('plNewExFrequency').value = 'daily';
+  setFrequencyValue('plNewExPerWeek', 'plNewExPerDay', null);
   const cats = [...new Set(PROTOCOL_CATALOG.map(e => e.cat))];
   document.getElementById('plNewExCatSelect').innerHTML = cats.map(c => `<option value="${c}">${c}</option>`).join('');
   document.querySelectorAll('#plLibList .apm-lib-item').forEach(el => el.classList.remove('apm-lib-item--active'));
@@ -6452,12 +6026,14 @@ async function plSaveNewExercise() {
   }
   const dr = parseInt(document.getElementById('plNewExReps').value) || 10;
   const ds = parseInt(document.getElementById('plNewExSets').value) || 3;
-  const df = document.getElementById('plNewExFrequency').value || 'daily';
-  const entry = { id, name: rawName, cat, dr, ds, ...freqCounts, desc, createdAt: new Date().toISOString() };
+  const entry = { id, name: rawName, cat, dr, ds, ...readFrequencyValue('plNewExPerWeek', 'plNewExPerDay'), desc, createdAt: new Date().toISOString() };
 
   if (!_plTherapistData.customExercises) _plTherapistData.customExercises = [];
   _plTherapistData.customExercises.push(entry);
-  await _saveTherapistLibrary();
+  if (!await _saveTherapistLibrary()) {
+    _plTherapistData.customExercises.pop();   // or trying again would say the name is taken
+    return;
+  }
 
   exerciseLabels[id] = rawName;
   plExitCreateMode();
@@ -6479,10 +6055,7 @@ async function plSaveExercise() {
   if (entry._isCustom) {
     const idx = (_plTherapistData.customExercises || []).findIndex(e => e.id === _plSelectedId);
     if (idx >= 0) {
-      _plTherapistData.customExercises[idx].dr = dr;
-      _plTherapistData.customExercises[idx].ds = ds;
-      _plTherapistData.customExercises[idx].df = df;
-      _plTherapistData.customExercises[idx].desc = desc;
+      Object.assign(_plTherapistData.customExercises[idx], { dr, ds, ...freqCounts, desc });
     }
   } else {
     if (!_plTherapistData.editedBuiltIns) _plTherapistData.editedBuiltIns = [];
@@ -6494,16 +6067,13 @@ async function plSaveExercise() {
     const orig = PROTOCOL_CATALOG.find(e => e.id === _plSelectedId);
     existing.name = orig ? (exerciseLabels[_plSelectedId] || _plSelectedId) : _plSelectedId;
     existing.cat = orig ? orig.cat : entry.cat;
-    existing.dr = dr;
-    existing.ds = ds;
-    existing.df = df;
-    existing.desc = desc;
+    Object.assign(existing, { dr, ds, ...freqCounts, desc });
   }
 
-  await _saveTherapistLibrary();
+  if (!await _saveTherapistLibrary()) return;
   buildProtocolLibrary();
   plRender();
-  plSelectExercise(_plSelectedId);
+  showSavedModal();
 }
 
 async function plToggleHide() {
@@ -6550,394 +6120,21 @@ function plToggleHiddenSection() {
   if (list) list.style.display = _plHiddenOpen ? '' : 'none';
 }
 
+// Returns false, having told the therapist, when the change was not saved.
 async function _saveTherapistLibrary() {
   try {
     await db.collection('therapistLibrary').doc(auth.currentUser.email).set(_plTherapistData);
-  } catch (e) { /* non-fatal */ }
-}
-
-function epUpdateRequireAllVisibility() {
-  const count = document.querySelectorAll('#epConditionsList .ep-condition-row').length;
-  const row   = document.getElementById('epRequireAllRow');
-  if (row) row.style.display = count > 1 ? 'flex' : 'none';
-  document.querySelectorAll('.ep-remove-btn').forEach(btn => {
-    btn.style.visibility = 'visible';
-  });
-}
-
-function epAddCondition(finger = 'index', joint = 'pip', flexAt = 60, extendAt = 140) {
-  const list = document.getElementById('epConditionsList');
-  if (!list) return;
-  const row = document.createElement('div');
-  row.className = 'ep-condition-row';
-  const fingers = ['index','middle','ring','pinky','thumb'];
-  const fOpts = fingers.map(f => `<option value="${f}" ${f===finger?'selected':''}>${f.charAt(0).toUpperCase()+f.slice(1)}</option>`).join('');
-  const jOpts = ['mcp','pip','dip'].map(j => `<option value="${j}" ${j===joint?'selected':''}>${j.toUpperCase()}</option>`).join('');
-  row.innerHTML = `
-    <select class="ep-select ep-finger-select">${fOpts}</select>
-    <select class="ep-select ep-joint-select">${jOpts}</select>
-    <input type="number" class="ep-number-input ep-flex-at"    value="${flexAt}"    min="0" max="180" placeholder="Flex°">
-    <input type="number" class="ep-number-input ep-extend-at"  value="${extendAt}"  min="0" max="180" placeholder="Extend°">
-    <button class="ep-remove-btn" onclick="epRemoveCondition(this)" title="Remove">×</button>`;
-  list.appendChild(row);
-  epUpdateRequireAllVisibility();
-}
-
-function epRemoveCondition(btn) {
-  btn.closest('.ep-condition-row').remove();
-  epUpdateRequireAllVisibility();
-}
-
-function updateExerciseParamsUI(exerciseType, savedParams) {
-  const container = document.getElementById('exerciseParamsSection');
-  if (!container) return;
-  if (!ANGLE_TRACKING_ENABLED) { container.innerHTML = ''; container.style.display = 'none'; return; }
-  container.style.display = '';
-
-  const sel = document.getElementById('exerciseType');
-  if (sel && exerciseType) sel.value = exerciseType;
-
-  const defaults = EXERCISE_DEFAULTS[exerciseType];
-  if (!defaults) { container.innerHTML = ''; return; }
-
-  if (defaults.metric === 'distance') {
-    const tipName = defaults.tipB === 8 ? 'index finger' : defaults.tipB === 12 ? 'middle finger' : defaults.tipB === 16 ? 'ring finger' : defaults.tipB === 20 ? 'little finger' : 'target finger';
-    container.innerHTML = `<div class="ep-section"><p class="ep-desc-text">Rep counts when the thumb tip approaches the ${tipName} tip, then returns open.</p></div>`;
-    return;
+    return true;
+  } catch (e) {
+    console.error('[Motus] library save failed:', e);
+    showNotice('Your change could not be saved. Check your connection and try again.');
+    return false;
   }
-
-  if (defaults.metric === 'abduction') {
-    container.innerHTML = `<div class="ep-section"><p class="ep-desc-text">Rep counts when fingers spread wide, then return together.</p></div>`;
-    return;
-  }
-
-  // angle metric — normalize and build condition-list UI
-  const normalized = normalizeExerciseParams(savedParams ? { ...defaults, ...savedParams } : defaults);
-  const requireAllChecked = normalized.requireAll ? 'checked' : '';
-
-  container.innerHTML = `
-    <div class="ep-section">
-      <span class="ep-section-label">Joint Conditions</span>
-      <div class="ep-condition-header">
-        <span>Finger</span><span>Joint</span><span>Flex°</span><span>Extend°</span><span></span>
-      </div>
-      <div id="epConditionsList"></div>
-      <button class="ep-add-btn" onclick="epAddCondition()">+ Add Joint</button>
-    </div>
-    <div class="ep-require-all-row" id="epRequireAllRow" style="display:none">
-      <label class="ep-checkbox-label">
-        <input type="checkbox" id="epRequireAll" ${requireAllChecked}>
-        Require all joints simultaneously
-      </label>
-    </div>
-    <p class="ep-threshold-hint">0° = straight finger. Higher values = more bent.</p>`;
-
-  normalized.conditions.forEach(c => epAddCondition(c.finger, c.joint, c.flexAt, c.extendAt));
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
-   SECTION 9: REP COUNTER  (patient session camera)
+   SECTION 9: STARTUP AND SESSION SUMMARY
    ══════════════════════════════════════════════════════════════════════════ */
-
-let TARGET_REPS = 10;
-let repCount    = 0;
-let fingerState = 'unknown';
-let lastROM     = 0;
-let lastTAM     = 0;
-let maxROMThisSession = 0;
-let maxTAMThisSession = 0;
-let sessionPaused = false;
-let lastRepTime = null;
-let setPainValues = [];
-let restTimerInterval = null;
-let restTimeRemaining = 30;
-let currentExerciseParams = null;
-let trackedJoints   = [];   // joint keys loaded at session start for per-joint angle tracking
-let jointMaxAngles  = {};   // max angle per tracked joint during the current set
-function getRestDuration() { return (_manualCamProtocol && _manualCamProtocol.restSeconds) || 30; }
-function playRepSound() {}
-
-let speedWarningTimeout = null;
-
-function showSpeedWarning() {
-  const el = document.getElementById('speedWarning');
-  if (!el) return;
-  el.classList.add('show');
-  clearTimeout(speedWarningTimeout);
-  speedWarningTimeout = setTimeout(() => el.classList.remove('show'), 2000);
-}
-
-
-function getMiddleFingerAngle(landmarks) {
-  const mcp = landmarks[9];
-  const pip = landmarks[10];
-  const tip = landmarks[12];
-  const v1  = { x: mcp.x - pip.x, y: mcp.y - pip.y };
-  const v2  = { x: tip.x - pip.x, y: tip.y - pip.y };
-  const dot = v1.x * v2.x + v1.y * v2.y;
-  const mag1 = Math.sqrt(v1.x ** 2 + v1.y ** 2);
-  const mag2 = Math.sqrt(v2.x ** 2 + v2.y ** 2);
-  return 180 - Math.acos(Math.max(-1, Math.min(1, dot / (mag1 * mag2)))) * (180 / Math.PI);
-}
-
-function calibAlphaFor(cutoff, dt) {
-  const tau = 1 / (2 * Math.PI * Math.max(cutoff, 1e-6));
-  return 1 / (1 + tau / Math.max(dt, 1e-6));
-}
-
-function sweepIsRealHand(landmarks) {
-  return Array.isArray(landmarks) && landmarks.length >= 21;
-}
-
-function calibDrawLandmarks(ctx, landmarks) {
-  if (!ctx || !landmarks || !window.drawConnectors || !window.drawLandmarks || !window.HAND_CONNECTIONS) return;
-  window.drawConnectors(ctx, landmarks, window.HAND_CONNECTIONS, { color: '#2D7FF9', lineWidth: 2 });
-  window.drawLandmarks(ctx, landmarks, { color: '#2D7FF9', lineWidth: 1, radius: 2 });
-}
-
-// Generic 2D joint angle — 0° = straight, higher = more bent (matches calibration tool)
-function getJointAngle(landmarks, triplet) {
-  const A = landmarks[triplet[0]], B = landmarks[triplet[1]], C = landmarks[triplet[2]];
-  const v1 = { x: A.x - B.x, y: A.y - B.y }, v2 = { x: C.x - B.x, y: C.y - B.y };
-  const dot = v1.x * v2.x + v1.y * v2.y;
-  const m1 = Math.sqrt(v1.x ** 2 + v1.y ** 2), m2 = Math.sqrt(v2.x ** 2 + v2.y ** 2);
-  if (m1 === 0 || m2 === 0) return 0;
-  return 180 - Math.acos(Math.max(-1, Math.min(1, dot / (m1 * m2)))) * (180 / Math.PI);
-}
-
-// Normalized tip-to-tip distance (wrist→middle-MCP as scale reference)
-function getTipDistance(landmarks, tipA, tipB) {
-  const ref = Math.sqrt((landmarks[9].x - landmarks[0].x) ** 2 + (landmarks[9].y - landmarks[0].y) ** 2);
-  if (ref === 0) return 1;
-  return Math.sqrt((landmarks[tipA].x - landmarks[tipB].x) ** 2 + (landmarks[tipA].y - landmarks[tipB].y) ** 2) / ref;
-}
-
-// Convert old flat exerciseParams format (fingers[]+joint) to conditions array format
-function normalizeExerciseParams(ep) {
-  if (!ep || ep.metric !== 'angle' || ep.conditions) return ep;
-  if (!ep.fingers || !ep.fingers.length) return null; // malformed old doc — treat as no params
-  return {
-    metric:     'angle',
-    conditions: ep.fingers.map(finger => ({ finger, joint: ep.joint, flexAt: ep.flexAt, extendAt: ep.extendAt })),
-    requireAll: ep.requireAll ?? false,
-  };
-}
-
-// Returns { isFlexed, isExtended, repAngle, conditions } based on currentExerciseParams
-function checkExerciseState(landmarks) {
-  const p = currentExerciseParams;
-  if (!p) return null;
-
-  if (p.metric === 'distance') {
-    const dist = getTipDistance(landmarks, p.tipA, p.tipB);
-    return { isFlexed: dist <= p.closeAt, isExtended: dist >= p.openAt, repAngle: Math.round(dist * 100), conditions: null };
-  }
-
-  if (p.metric === 'abduction') {
-    const spread = getTipDistance(landmarks, p.tipA, p.tipB);
-    return { isFlexed: spread >= p.spreadAt, isExtended: spread <= p.closedAt, repAngle: Math.round(spread * 100), conditions: null };
-  }
-
-  // metric === 'angle' — 0° = straight, higher = more bent
-  // flexed when angle >= flexAt (bent enough), extended when angle <= extendAt (straight enough)
-  if (!p.conditions || p.conditions.length === 0) return null;
-
-  const results = p.conditions.map(cond => {
-    const triplet = FINGER_LANDMARK_MAP[cond.finger]?.[cond.joint];
-    if (!triplet) return null;
-    const jointKey = `${cond.finger}-${cond.joint}`;
-    const trained  = getTrainedAngle(jointKey, landmarks);
-    const angle    = trained !== null ? trained : Math.round(getJointAngle(landmarks, triplet));
-    return {
-      finger:     cond.finger,
-      joint:      cond.joint,
-      angle,
-      flexAt:     cond.flexAt,
-      extendAt:   cond.extendAt,
-      isFlexed:   angle >= cond.flexAt,
-      isExtended: angle <= cond.extendAt,
-    };
-  }).filter(r => r !== null);
-
-  if (results.length === 0) return null;
-
-  const isFlexed   = p.requireAll ? results.every(r => r.isFlexed)   : results.some(r => r.isFlexed);
-  const isExtended = p.requireAll ? results.every(r => r.isExtended) : results.some(r => r.isExtended);
-  const repAngle   = Math.round(Math.max(...results.map(r => r.angle)));
-
-  return { isFlexed, isExtended, repAngle, conditions: results };
-}
-
-let _lastFeedback = '', _feedbackTimer = null;
-function updateRepFeedback(state) {
-  const el = document.getElementById('repFeedback');
-  if (!el) return;
-
-  if (!currentExerciseParams || !state) {
-    _lastFeedback = '';
-    clearTimeout(_feedbackTimer);
-    el.textContent = '';
-    return;
-  }
-
-  const needBend = fingerState !== 'flexed';
-  let msg;
-
-  // Distance / abduction metrics — no per-finger conditions
-  if (!state.conditions) {
-    const isAbduction = currentExerciseParams.metric === 'abduction';
-    if (isAbduction) {
-      msg = needBend ? 'Spread your fingers' : 'Bring your fingers together';
-    } else {
-      msg = needBend ? 'Close your hand' : 'Open your hand';
-    }
-  } else {
-    // Angle metric — find which fingers still need to move
-    const pending = needBend
-      ? state.conditions.filter(c => !c.isFlexed)
-      : state.conditions.filter(c => !c.isExtended);
-
-    const targets = pending.length > 0 ? pending : state.conditions;
-    const names   = [...new Set(targets.map(c => fingerLabel(c.finger)))];
-    const fingerStr = names.length === 1
-      ? names[0]
-      : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
-
-    msg = needBend ? `Bend your ${fingerStr}` : `Straighten your ${fingerStr}`;
-  }
-
-  if (msg === _lastFeedback) return;
-  _lastFeedback = msg;
-  clearTimeout(_feedbackTimer);
-  _feedbackTimer = setTimeout(() => {
-    el.style.opacity = '0';
-    setTimeout(() => { el.textContent = msg; el.style.opacity = '1'; }, 120);
-  }, 300);
-}
-
-function fingerLabel(finger) {
-  const map = { index: 'index finger', middle: 'middle finger', ring: 'ring finger', pinky: 'pinky', thumb: 'thumb' };
-  return map[finger] || finger;
-}
-
-// ── TAM (Total Arc of Motion) — cherry-picked from feature/ui ─────────────────
-function calcFingerTAM(landmarks, finger) {
-  const jDefs = CALIB_FINGERS[finger];
-  if (!jDefs) return 0;
-  let total = 0;
-  for (const joint of ['mcp', 'pip', 'dip']) {
-    const j = jDefs[joint];
-    if (!j) continue;
-    total += getJointAngle(landmarks, [j.a, j.b, j.c]);
-  }
-  return total;
-}
-
-function calcTAM(landmarks) {
-  let max = 0;
-  for (const finger of ['index', 'middle', 'ring', 'pinky']) {
-    const tam = calcFingerTAM(landmarks, finger);
-    if (tam > max) max = tam;
-  }
-  return max;
-}
-
-function updateRepCount(landmarks) {
-  if (sessionPaused) return;
-  let isFlexed, isExtended, repAngle;
-
-  if (currentExerciseParams) {
-    const state = checkExerciseState(landmarks);
-    if (!state) { updateRepFeedback(null); return; }
-    ({ isFlexed, isExtended, repAngle } = state);
-    updateRepFeedback(state);
-  } else {
-    // Legacy fallback — middle finger PIP (MCP→PIP→DIP), 0°=straight convention
-    const angle = getMiddleFingerAngle(landmarks);
-    repAngle = Math.round(angle); isFlexed = angle > 60; isExtended = angle < 15;
-    updateRepFeedback(null);
-  }
-
-  if (repAngle > maxROMThisSession) { maxROMThisSession = repAngle; lastROM = repAngle; }
-
-  // ── TAM tracking (data only, no live display) ──
-  const tam = calcTAM(landmarks);
-  if (tam > maxTAMThisSession) { maxTAMThisSession = tam; lastTAM = Math.round(tam); }
-
-  // Track per-joint max angles for joint monitoring charts
-  if (trackedJoints.length > 0) {
-    trackedJoints.forEach(key => {
-      const [finger, joint] = key.split('-');
-      const triplet = FINGER_LANDMARK_MAP[finger]?.[joint];
-      if (!triplet) return;
-      const trained = getTrainedAngle(key, landmarks);
-      const angle   = trained !== null ? trained : Math.round(getJointAngle(landmarks, triplet));
-      if (angle > (jointMaxAngles[key] || 0)) jointMaxAngles[key] = angle;
-    });
-  }
-
-  // Must start open-handed — entering camera with a fist won't count as a rep
-  if (fingerState === 'unknown') {
-    if (isExtended) fingerState = 'extended';
-    // Do NOT transition to flexed from unknown
-  } else if (isFlexed && fingerState === 'extended') {
-    fingerState = 'flexed';
-  } else if (isExtended && fingerState === 'flexed') {
-    fingerState = 'extended';
-    repCount++;
-    const now = Date.now();
-    if (lastRepTime !== null && (now - lastRepTime) < 1000) showSpeedWarning();
-    lastRepTime = now;
-    playRepSound();
-    updateRepUI();
-  }
-}
-
-function updateRepUI() {
-  document.getElementById('repDisplay').textContent    = repCount;
-  const repTarget = document.getElementById('repTargetDisplay');
-  if (repTarget) repTarget.textContent = `/ ${TARGET_REPS}`;
-  const pct = Math.min((repCount / TARGET_REPS) * 100, 100);
-  document.getElementById('progressFill').style.width  = pct + '%';
-  if (repCount >= TARGET_REPS) {
-    document.getElementById('targetDisplay').textContent      = TARGET_REPS;
-    document.getElementById('currentSetDisplay').textContent  = currentSet;
-    document.getElementById('totalSetsDisplay').textContent   = totalSets;
-    if (currentSet >= totalSets) {
-      document.getElementById('allSetsComplete').style.display = 'block';
-      document.getElementById('nextSetBtn').textContent = 'Finish Session';
-    }
-    document.getElementById('congratsOverlay').classList.add('show');
-    const camCtrl = document.querySelector('.cam-controls');
-    if (camCtrl) camCtrl.style.display = 'none';
-    sessionPaused = true;
-    // Rest begins the moment the set ends, not when the patient finishes
-    // tapping through the pain slider — that's how rest actually works. The
-    // countdown runs on the congrats card while they log pain, then carries
-    // its remaining time into the full-screen rest overlay.
-    if (currentSet < totalSets) beginRestCountdown();
-  }
-}
-
-async function saveSession() {
-  const now = new Date();
-  const doc = {
-    patientEmail:   currentUser.email,
-    date:           now.toISOString(),
-    reps:           repCount,
-    pain:           parseInt(document.getElementById('painSliderCongrats').value),
-    rom:            lastROM,
-    tam:            lastTAM,
-    therapistEmail: await getConnectedTherapist(),
-    exerciseType:   selectedProtocol?.exerciseType || '',
-    protocolId:     selectedProtocol?.id || '',
-    expireAt:       new Date(now.getTime() + 90 * 86400000)
-  };
-  if (Object.keys(jointMaxAngles).length > 0) doc.jointAngles = { ...jointMaxAngles };
-  const ref = await db.collection('sessions').add(doc);
-  _pendingSessionDocId = ref.id;
-  jointMaxAngles = {}; // reset after save so each set starts fresh
-}
 
 document.addEventListener('DOMContentLoaded', () => {
   initLanguage();
@@ -6945,395 +6142,27 @@ document.addEventListener('DOMContentLoaded', () => {
   // Spanish not offered — remove the language pickers (see SPANISH_ENABLED).
   if (!SPANISH_ENABLED) document.querySelectorAll('[data-lang-toggle]').forEach(el => { el.style.display = 'none'; });
   if (AUTH_ACTION) { runAuthAction(); return; }  // branded verify/reset handler
-  const painCongrats = document.getElementById('painSliderCongrats');
-  if (painCongrats) {
-    painCongrats.addEventListener('input', function() {
-      document.getElementById('painValueCongrats').textContent = this.value + ' / 10';
-    });
-  }
 });
-
-/* ══════════════════════════════════════════════════════════════════════════
-   SECTION 10: SET TRACKING
-   ══════════════════════════════════════════════════════════════════════════ */
-
-let currentSet   = 1;
-let totalSets    = 3;
-let setsComplete = 0;
-
-async function initSetTracker() {
-  // Reset all session state first — unconditionally, before any protocol loading
-  currentSet   = 1;
-  setsComplete = 0;
-  repCount     = 0;
-  fingerState  = 'unknown';
-  lastROM      = 0;
-  lastTAM      = 0;
-  maxROMThisSession = 0;
-  maxTAMThisSession = 0;
-  sessionPaused = false;
-  lastRepTime = null;
-  setPainValues = [];
-  jointMaxAngles = {};
-
-  if (selectedProtocol) {
-    totalSets   = selectedProtocol.sets || 3;
-    TARGET_REPS = selectedProtocol.reps || 10;
-    const rawEp = selectedProtocol.exerciseParams || EXERCISE_DEFAULTS[selectedProtocol.exerciseType] || null;
-    currentExerciseParams = normalizeExerciseParams(rawEp);
-  } else if (currentUser) {
-    const protocol = await getExistingProtocol(currentUser.email);
-    if (protocol) {
-      totalSets   = protocol.sets || 3;
-      TARGET_REPS = protocol.reps || 10;
-      const rawEp = protocol.exerciseParams || EXERCISE_DEFAULTS[protocol.exerciseType] || null;
-      currentExerciseParams = normalizeExerciseParams(rawEp);
-    } else {
-      currentExerciseParams = null;
-    }
-  }
-  renderSetDots();
-  updateRepUI();
-}
-
-function renderSetDots() {
-  const tracker = document.getElementById('setTracker');
-  if (!tracker) return;
-  tracker.innerHTML = '';
-  for (let i = 1; i <= totalSets; i++) {
-    const dot = document.createElement('div');
-    dot.className = 'set-dot';
-    if (i < currentSet)   { dot.classList.add('complete'); dot.textContent = i; }
-    else if (i === currentSet) { dot.classList.add('active'); dot.textContent = i; }
-    else                  { dot.textContent = i; }
-    tracker.appendChild(dot);
-  }
-}
-
-async function advanceSet() {
-  sessionPaused = false;
-  if (repCount >= TARGET_REPS) {
-    const painVal = parseInt(document.getElementById('painSliderCongrats').value);
-    setPainValues.push(painVal);
-    await saveSession();
-  }
-  setsComplete++;
-  document.getElementById('congratsOverlay').classList.remove('show');
-  // Reset the inline rest readout for the next set (it may be showing
-  // "Rest complete", which replaced its markup).
-  const restLine = document.getElementById('congratsRestLine');
-  if (restLine) {
-    restLine.style.display = 'none';
-    restLine.innerHTML = 'Resting — <strong id="congratsRestCount">30</strong>s left';
-  }
-  const camCtrlRestore = document.querySelector('.cam-controls');
-  if (camCtrlRestore) camCtrlRestore.style.display = '';
-  document.getElementById('allSetsComplete').style.display = 'none';
-  document.getElementById('nextSetBtn').textContent = 'Start Next Set';
-  if (setsComplete >= totalSets) {
-    if (recordingSupported) {
-      const videoBlob = await stopRecording();
-      if (videoBlob && videoBlob.size > 0) uploadVideo(videoBlob, _pendingSessionDocId, 'sessions', 'session');
-    }
-    showSessionSummary();
-    return;
-  }
-  currentSet++;
-  repCount = 0;
-  fingerState = 'unknown';
-  lastROM = 0;
-  lastTAM = 0;
-  maxROMThisSession = 0;
-  maxTAMThisSession = 0;
-  // Update camera header set label
-  const setEl = document.getElementById('camSetLabel');
-  if (setEl) setEl.textContent = `Set ${currentSet} of ${totalSets}`;
-  renderSetDots();
-  updateRepUI();
-  startRestTimer();
-}
-
-// Starts the clock at set completion. One interval drives both the small
-// readout on the congrats card and the full-screen overlay, so the two can
-// never disagree about how much rest is left.
-function beginRestCountdown() {
-  clearInterval(restTimerInterval);
-  restTimeRemaining = getRestDuration();
-  _renderRestTime();
-  const line = document.getElementById('congratsRestLine');
-  if (line) line.style.display = '';
-  restTimerInterval = setInterval(() => {
-    restTimeRemaining--;
-    _renderRestTime();
-    if (restTimeRemaining <= 0) {
-      clearInterval(restTimerInterval);
-      restTimerInterval = null;
-      const overlayVisible = document.getElementById('restTimerOverlay').style.display !== 'none';
-      // Only auto-advance if they're already waiting on the rest screen. If
-      // they're still logging pain, rest is simply done — don't yank the
-      // screen out from under them.
-      if (overlayVisible) skipRest();
-      else if (line) line.textContent = 'Rest complete';
-    }
-  }, 1000);
-}
-
-function _renderRestTime() {
-  const secs = Math.max(restTimeRemaining, 0);
-  const count = document.getElementById('restTimerCount');
-  if (count) count.textContent = secs;
-  const small = document.getElementById('congratsRestCount');
-  if (small) small.textContent = secs;
-  const fill = document.getElementById('restTimerFill');
-  if (fill) fill.style.width = (secs / getRestDuration()) * 100 + '%';
-}
-
-// Show the rest screen for whatever time is LEFT, rather than restarting the
-// clock — the patient has already been resting while logging their pain.
-function startRestTimer() {
-  sessionPaused = true;
-  if (restTimeRemaining <= 0) { skipRest(); return; }
-  document.getElementById('restTimerOverlay').style.display = 'flex';
-  _renderRestTime();
-}
-
-function skipRest() {
-  clearInterval(restTimerInterval);
-  restTimerInterval = null;
-  document.getElementById('restTimerOverlay').style.display = 'none';
-  document.getElementById('restTimerFill').style.width = '100%';
-  sessionPaused = false;
-}
-
-function showSessionSummary(partialReps = 0) {
-  const totalRepsCompleted = setsComplete * TARGET_REPS + partialReps;
-  const avgPain = setPainValues.length > 0
-    ? (setPainValues.reduce((a, b) => a + b, 0) / setPainValues.length).toFixed(1)
-    : '—';
-  const maxROM = Math.round(maxROMThisSession);
-  const maxTAM = Math.round(maxTAMThisSession);
-  document.getElementById('summaryTotalReps').textContent = totalRepsCompleted;
-  document.getElementById('summarySets').textContent      = setsComplete;
-  document.getElementById('summaryMaxROM').textContent    = maxROM + '°';
-  // D-1: patients see a worded pain level, never a bare 0-10 number
-  document.getElementById('summaryAvgPain').textContent   = avgPain === '—' ? '—' : painBucketLabel(parseFloat(avgPain));
-  let message = '';
-  if (avgPain !== '—' && parseFloat(avgPain) >= 7) {
-    message = 'Pain was high today. Consider mentioning this to your therapist.';
-  } else if (maxROM >= 120) {
-    message = 'Excellent range of motion today. Keep it up.';
-  } else if (maxROM >= 80) {
-    message = 'Good session. Consistency is key.';
-  } else if (totalRepsCompleted === 0) {
-    message = 'Session recorded. Start moving to track your range of motion next time.';
-  } else {
-    message = 'Session logged. Every rep counts toward your recovery.';
-  }
-  document.getElementById('summaryMessage').textContent = message;
-  document.getElementById('sessionSummaryOverlay').style.display = 'flex';
-}
 
 async function dismissSummary() {
   document.getElementById('sessionSummaryOverlay').style.display = 'none';
-  if (_micStream) { _micStream.getTracks().forEach(t => t.stop()); _micStream = null; }
-  await initSetTracker();
   showScreen('patientScreen');
   await updatePatientHomeScreen();
 }
 
+async function dismissSummaryToNext() {
+  document.getElementById('sessionSummaryOverlay').style.display = 'none';
+  await startScanSession();
+}
+
 async function dismissSummaryToProgress() {
   document.getElementById('sessionSummaryOverlay').style.display = 'none';
-  if (_micStream) { _micStream.getTracks().forEach(t => t.stop()); _micStream = null; }
-  await initSetTracker();
   await showProgressScreen();
 }
 
-async function completeSessionEarly() {
-  // Stop rest timer if running
-  clearInterval(restTimerInterval);
-  restTimerInterval = null;
-  document.getElementById('restTimerOverlay').style.display = 'none';
-  sessionPaused = false;
-
-  // Hide congrats overlay if visible
-  document.getElementById('congratsOverlay').classList.remove('show');
-  const camCtrlEnd = document.querySelector('.cam-controls');
-  if (camCtrlEnd) camCtrlEnd.style.display = '';
-
-  // Save current partial set if any reps were completed
-  if (repCount > 0) {
-    const painVal = parseInt(document.getElementById('painSlider').value);
-    setPainValues.push(painVal);
-    const endNow = new Date();
-    const doc = {
-      patientEmail:   currentUser.email,
-      date:           endNow.toISOString(),
-      reps:           repCount,
-      pain:           painVal,
-      rom:            lastROM,
-      tam:            lastTAM,
-      therapistEmail: await getConnectedTherapist(),
-      exerciseType:   selectedProtocol?.exerciseType || '',
-      protocolId:     selectedProtocol?.id || '',
-      expireAt:       new Date(endNow.getTime() + 90 * 86400000)
-    };
-    if (Object.keys(jointMaxAngles).length > 0) doc.jointAngles = { ...jointMaxAngles };
-    const ref = await db.collection('sessions').add(doc);
-    if (recordingSupported) {
-      const videoBlob = await stopRecording();
-      if (videoBlob && videoBlob.size > 0) uploadVideo(videoBlob, ref.id, 'sessions', 'session');
-    }
-  } else {
-    // No reps — discard recording
-    if (mediaRecorder && mediaRecorder.state !== 'inactive') {
-      mediaRecorder.stop();
-      recordedChunks = [];
-      mediaRecorder = null;
-      hideRecordingIndicator();
-    }
-  }
-
-  showSessionSummary(repCount > 0 ? repCount : 0);
-  if (_micStream) { _micStream.getTracks().forEach(t => t.stop()); _micStream = null; }
-}
-
 /* ══════════════════════════════════════════════════════════════════════════
-   SECTION 11: PATIENT SESSION CAMERA  (dashboard camera)
+   SECTION 11: VIDEO RECORDING AND COMPRESSION
    ══════════════════════════════════════════════════════════════════════════ */
-
-let currentFacingMode = 'user';
-
-function flipCamera() {
-  currentFacingMode = currentFacingMode === 'user' ? 'environment' : 'user';
-  if (mpCamera) { mpCamera.stop(); mpCamera = null; }
-  startCamera();
-}
-
-function isMobile() {
-  return /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
-}
-
-let mpCamera = null;
-
-var calHintTimer = null;
-
-function showCalError(msg) {
-  clearTimeout(calHintTimer);
-  document.getElementById('calOverlay').style.display = 'none';
-  var error = document.getElementById('calError');
-  document.getElementById('calErrorMsg').textContent = msg;
-  error.style.display = 'flex';
-}
-
-function updateMLStatusLine() {
-  const el = document.getElementById('mlStatusLine');
-  if (!el) return;
-  if (!currentExerciseParams?.conditions?.length) { el.textContent = ''; return; }
-  if (!_currentHandLabel) { el.textContent = 'Raw tracking'; return; }
-  const active = currentExerciseParams.conditions
-    .filter(c => _mlModels.has(`${c.finger}-${c.joint}-${_currentHandLabel}`))
-    .map(c => `${c.finger}-${c.joint}`);
-  if (active.length === 0) { el.textContent = 'Raw tracking'; return; }
-  el.innerHTML = 'ML' + active.map(j => `<span class="ml-tag">${j}</span>`).join('');
-}
-
-function startCamera() {
-  if (mpCamera) return;
-  if (!_micStream) {
-    navigator.mediaDevices.getUserMedia({ audio: true, video: false })
-      .then(s => { _micStream = s; })
-      .catch(() => {});
-  }
-  const sessionVideo  = document.getElementById('patientVideo');
-  const sessionCanvas = document.getElementById('patientCanvas');
-  const sessionCtx    = sessionCanvas.getContext('2d');
-  let hands;
-  try {
-    hands = new window.Hands({ locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}` });
-  } catch(e) {
-    showCalError('Hand tracking unavailable');
-    return;
-  }
-  hands.setOptions({ maxNumHands: 1, modelComplexity: isMobile() ? 0 : 1, minDetectionConfidence: 0.7, minTrackingConfidence: 0.5 });
-  let prevHandLabel = null;
-  hands.onResults(results => {
-    sessionCtx.clearRect(0, 0, sessionCanvas.width, sessionCanvas.height);
-    sessionCtx.drawImage(results.image, 0, 0, sessionCanvas.width, sessionCanvas.height);
-    const _rawHand = (results.multiHandedness?.[0]?.label || '').toLowerCase();
-    _currentHandLabel = _rawHand === 'left' ? 'right' : _rawHand === 'right' ? 'left' : null;
-    if (_currentHandLabel !== prevHandLabel) { prevHandLabel = _currentHandLabel; updateMLStatusLine(); }
-    if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
-      extractVisualFeatures(sessionCanvas, results.multiHandLandmarks[0]).then(f => { _currentFrameFeatures = f; });
-      for (const landmarks of results.multiHandLandmarks) {
-        const mobile = isMobile();
-        window.drawConnectors(sessionCtx, landmarks, window.HAND_CONNECTIONS, { color: '#2D7FF9', lineWidth: mobile ? 4 : 2 });
-        window.drawLandmarks(sessionCtx, landmarks, { color: '#2D7FF9', lineWidth: mobile ? 2 : 1, radius: mobile ? 4 : 2 });
-        updateRepCount(landmarks);
-      }
-    }
-
-  });
-
-  if (isMobile()) {
-    document.getElementById('flipCameraBtn').style.display = 'inline-block';
-    let active = true;
-    mpCamera = { stop: () => { active = false; } };
-
-    const doGetUserMedia = () => {
-      navigator.mediaDevices.getUserMedia({ video: { facingMode: currentFacingMode }, audio: false })
-        .then(stream => {
-          sessionVideo.srcObject = stream;
-          const processFrame = async () => {
-            if (!active) return;
-            if (sessionVideo.readyState >= 2) {
-              sessionCtx.clearRect(0, 0, sessionCanvas.width, sessionCanvas.height);
-              sessionCtx.drawImage(sessionVideo, 0, 0, sessionCanvas.width, sessionCanvas.height);
-              try { await hands.send({ image: sessionCanvas }); } catch(e) {}
-            }
-            if (active) requestAnimationFrame(processFrame);
-          };
-          sessionVideo.onloadedmetadata = () => {
-            sessionCanvas.width  = sessionVideo.videoWidth;
-            sessionCanvas.height = sessionVideo.videoHeight;
-            sessionCanvas.style.transform = currentFacingMode === 'user' ? 'scaleX(-1)' : 'none';
-            document.querySelector('.cam-viewport').style.aspectRatio = sessionVideo.videoWidth + '/' + sessionVideo.videoHeight;
-            processFrame();
-            recordingSupported = typeof MediaRecorder !== 'undefined' && !!getRecordingMimeType();
-            if (!mediaRecorder || mediaRecorder.state === 'inactive') {
-              startRecording(sessionCanvas);
-            }
-          };
-          mpCamera = {
-            stop: () => {
-              active = false;
-              stream.getTracks().forEach(t => t.stop());
-              sessionVideo.srcObject = null;
-            }
-          };
-        })
-        .catch(err => { showCalError('Camera unavailable — check permissions'); });
-    };
-
-    doGetUserMedia();
-  } else {
-    sessionVideo.addEventListener('loadedmetadata', () => {
-      sessionCanvas.width  = sessionVideo.videoWidth;
-      sessionCanvas.height = sessionVideo.videoHeight;
-      document.querySelector('.cam-viewport').style.aspectRatio = sessionVideo.videoWidth + '/' + sessionVideo.videoHeight;
-    }, { once: true });
-    mpCamera = new window.Camera(sessionVideo, {
-      onFrame: async () => {
-        if (sessionVideo.readyState >= 2) await hands.send({ image: sessionVideo });
-      },
-      width: 1280, height: 720,
-    });
-    mpCamera.start();
-    recordingSupported = typeof MediaRecorder !== 'undefined' && !!getRecordingMimeType();
-    if (!mediaRecorder || mediaRecorder.state === 'inactive') {
-      startRecording(sessionCanvas);
-    }
-  }
-}
 
 // ── Recording pipeline ──
 
@@ -7349,68 +6178,6 @@ function getRecordingMimeType() {
     if (MediaRecorder.isTypeSupported(t)) return t;
   }
   return '';
-}
-
-function showRecordingIndicator() {
-  const el = document.getElementById('recordingIndicator');
-  if (el) el.style.display = 'flex';
-}
-
-function hideRecordingIndicator() {
-  const el = document.getElementById('recordingIndicator');
-  if (el) el.style.display = 'none';
-}
-
-function startRecording(canvas, tier = 'session') {
-  if (!recordingSupported) return;
-  recordedChunks = [];
-  const mimeType = getRecordingMimeType();
-  if (!mimeType) { recordingSupported = false; return; }
-  let stream;
-  try { stream = canvas.captureStream(); } catch(e) { recordingSupported = false; return; }
-  if (_micStream && _micStream.getAudioTracks().length > 0) {
-    stream = new MediaStream([
-      ...stream.getVideoTracks(),
-      ..._micStream.getAudioTracks()
-    ]);
-  }
-  const bitrate = VIDEO_TIERS[tier]?.bitrate ?? VIDEO_TIERS.session.bitrate;
-  try {
-    mediaRecorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: bitrate });
-  } catch(e) { recordingSupported = false; return; }
-  mediaRecorder.ondataavailable = e => { if (e.data && e.data.size > 0) recordedChunks.push(e.data); };
-  mediaRecorder.start(1000);
-  showRecordingIndicator();
-  const maxDur = VIDEO_TIERS[tier]?.maxDurationSec;
-  if (maxDur) {
-    _recordingTimeout = setTimeout(() => {
-      if (mediaRecorder && mediaRecorder.state === 'recording') {
-        mediaRecorder.stop();
-        hideRecordingIndicator();
-      }
-    }, maxDur * 1000);
-  }
-}
-
-function stopRecording() {
-  clearTimeout(_recordingTimeout);
-  _recordingTimeout = null;
-  return new Promise(resolve => {
-    if (!mediaRecorder || mediaRecorder.state === 'inactive') {
-      hideRecordingIndicator();
-      resolve(null);
-      return;
-    }
-    const mimeType = mediaRecorder.mimeType;
-    mediaRecorder.onstop = () => {
-      const blob = recordedChunks.length > 0 ? new Blob(recordedChunks, { type: mimeType }) : null;
-      recordedChunks = [];
-      mediaRecorder = null;
-      hideRecordingIndicator();
-      resolve(blob);
-    };
-    mediaRecorder.stop();
-  });
 }
 
 // ── Compression pipeline ──
@@ -7502,25 +6269,6 @@ async function compressVideo(blob, tier) {
 }
 
 // ── Upload pipeline ──
-
-async function uploadVideo(blob, docId, collection = 'sessions', tier = 'session') {
-  if (!blob || blob.size === 0 || !docId) return;
-  const tierConfig = VIDEO_TIERS[tier] || VIDEO_TIERS.session;
-  try {
-    const up = await uploadVideoToStorage(blob, `${collection}/${currentUser.email}/${docId}.webm`);
-    if (up) {
-      const update = { videoUrl: up.url, videoStoragePath: up.storagePath };
-      if (tierConfig.expireDays !== null) {
-        update.videoExpireAt = new Date(Date.now() + tierConfig.expireDays * 86400000).toISOString();
-      }
-      await db.collection(collection).doc(docId).update(update);
-    } else {
-      console.warn('[Motus] Video upload failed');
-    }
-  } catch(e) {
-    console.warn('[Motus] Video upload error:', e);
-  }
-}
 
 // ── Video modal ──
 
@@ -7654,7 +6402,6 @@ function buildChartConfig(data, { type, color, fillColor }) {
 
 async function showProgressScreen() {
   setPatientNav(1);
-  if (mpCamera) { mpCamera.stop(); mpCamera = null; }
   showScreen('progressScreen');
   await renderProgressScreen();
 }
@@ -7692,129 +6439,6 @@ function groupSessionsByDay(sessions) {
   });
   
   return grouped;
-}
-
-function buildProgressByDay(sessions) {
-  const byDay = groupSessionsByDay(sessions);
-  const days = Object.keys(byDay).sort((a, b) => new Date(b) - new Date(a));
-  
-  if (days.length === 0) return '';
-  
-  // Same cap as the therapist panel: a long history buried everything below it.
-  const HISTORY_VISIBLE_DAYS = 5;
-  let html = '<div class="prog-days-list">';
-  
-  days.forEach((day, dayIdx) => {
-    if (dayIdx === HISTORY_VISIBLE_DAYS) {
-      const hiddenCount = days.length - HISTORY_VISIBLE_DAYS;
-      html += `<button type="button" class="sh-more-btn" onclick="expandSessionHistory(this)">Show ${hiddenCount} earlier day${hiddenCount === 1 ? '' : 's'}</button><div class="sh-hidden-days" hidden>`;
-    }
-    const daySessions = byDay[day];
-    const dayDate = dayKeyToDate(day);
-    const dayLabel = dayDate.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
-    const todayStr = localDayKey(new Date());
-    const isToday = day === todayStr;
-    
-    const exercisesMap = {};
-    daySessions.forEach(s => {
-      const exType = s.exerciseType || 'General';
-      if (!exercisesMap[exType]) exercisesMap[exType] = [];
-      exercisesMap[exType].push(s);
-    });
-
-    const exCount = Object.keys(exercisesMap).length;
-    const totalSets = daySessions.length;
-    const totalReps = daySessions.reduce((sum, s) => sum + (s.reps || 0), 0);
-    // Average only the sets that actually recorded pain — dividing by totalSets
-    // would count "no pain data" as a zero and understate the day.
-    const _dayPain = avgPainOf(daySessions);
-    const avgPain = _dayPain === null ? '—' : _dayPain.toFixed(1);
-    const dateTimes = daySessions.map(s => {
-      if (s.timestamp && s.timestamp.toDate) return s.timestamp.toDate().getTime();
-      if (s.timestamp) return new Date(s.timestamp).getTime();
-      if (s.date) return new Date(s.date).getTime();
-      return NaN;
-    }).filter(t => !isNaN(t));
-    const earliest = dateTimes.length > 0 ? new Date(Math.min(...dateTimes)) : null;
-    const timeLabel = earliest ? earliest.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : '';
-
-    html += `<div class="prog-day-card" data-date="${day}">
-      <div class="prog-day-header" onclick="toggleProgDay(this.parentElement)">
-        <div class="prog-day-title-row">
-          <span class="prog-day-expand-icon">▾</span>
-          <span class="prog-day-title">${isToday ? 'Today' : dayLabel} <span style="font-weight:400;color:#94A3B8;font-size:0.85em;margin-left:4px">${timeLabel}</span></span>
-          <span class="prog-day-badge">${exCount} exercise${exCount !== 1 ? 's' : ''}, ${totalSets} set${totalSets !== 1 ? 's' : ''}</span>
-        </div>
-        <div class="prog-day-summary">
-          <span class="prog-day-stat">${totalReps} reps</span>
-          <span class="prog-day-stat">Avg pain: ${avgPain}</span>
-        </div>
-      </div>
-      <div class="prog-day-body">`;
-    
-    Object.keys(exercisesMap).forEach(exType => {
-      const exSessions = exercisesMap[exType];
-      const exLabel = exName(exType);
-      
-      html += `<div class="prog-exercise-block">
-        <div class="prog-exercise-header">${escapeHtml(exLabel)}</div>
-        <div class="prog-sets-list">
-          <div class="prog-sets-header">
-            <span class="prog-hdr-label"></span>
-            <span class="prog-hdr-video">Video</span>
-            <span class="prog-hdr-reps">Reps</span>
-            <span class="prog-hdr-pain">Pain</span>
-            <span class="prog-hdr-notes"></span>
-          </div>`;
-      
-      exSessions.forEach((s, idx) => {
-        const setNum = idx + 1;
-        const hasVideo = !!(s.videoStoragePath || s.videoUrl);
-
-        let videoBtn = '<span class="prog-set-empty">—</span>';
-        if (hasVideo) {
-          const safeDate = escJsAttr(s.parentDate || '');
-          const patientName = escJsAttr(currentUser?.name || currentUser?.email || '');
-          const onClick = s.videoStoragePath
-            ? `openSessionVideo('${escJsAttr(s.videoStoragePath)}', '${safeDate}', '${patientName}')`
-            : `openVideoModal('${escJsAttr(s.videoUrl || '')}', '${safeDate}', '${patientName}')`;
-          videoBtn = `<button class="prog-set-video-btn" onclick="${onClick}" title="Watch Set ${setNum}">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="5,3 19,12 5,21"/></svg>
-          </button>`;
-        }
-        
-        const notesIdx = s.notes && s.notes.trim()
-          ? (window._setNotesData.push(s.notes) - 1)
-          : -1;
-        const notesBtn = notesIdx >= 0
-          ? `<button class="prog-set-notes-btn" onclick="event.stopPropagation(); showSetNotes(${notesIdx})">
-              Comments
-            </button>`
-          : '<span class="prog-set-empty">—</span>';
-
-        
-        html += `<div class="prog-set-row">
-          <div class="prog-set-info">
-            <span class="prog-set-label">Set ${setNum}</span>
-          </div>
-          <div class="prog-set-data">
-            ${videoBtn}
-            <span class="prog-set-reps">${s.reps || 0} reps</span>
-            <span class="prog-set-pain">${sessionPainValue(s) === null ? '—' : sessionPainValue(s) + '/10'}</span>
-            ${notesBtn}
-          </div>
-        </div>`;
-      });
-      
-      html += `</div></div>`;
-    });
-
-    html += `</div></div>`;
-  });
-  
-  if (days.length > HISTORY_VISIBLE_DAYS) html += '</div>';
-  html += '</div>';
-  return html;
 }
 
 function toggleProgDay(card) {
@@ -7855,17 +6479,6 @@ async function renderProgressScreen() {
   const now = Date.now();
   const msPerDay = 86400000;
   
-  const expandedSessions = [];
-  sessions.forEach(s => {
-    if (s.setData && s.setData.length > 0) {
-      s.setData.forEach(sd => {
-        expandedSessions.push({ ...sd, timestamp: s.timestamp, date: s.date });
-      });
-    } else {
-      expandedSessions.push(s);
-    }
-  });
-  
   // Sessions store `date` (ISO string); `timestamp` is not a session field, so
   // fall back to date — otherwise these buckets are always empty and the pain
   // trend never renders.
@@ -7874,51 +6487,11 @@ async function renderProgressScreen() {
     if (s.date) return new Date(s.date);
     return null;
   }
-  const last7 = expandedSessions.filter(function(s) {
-    var ts = sessionTime(s);
-    return ts && (now - ts.getTime()) <= 7 * msPerDay;
-  });
-  const prior7 = expandedSessions.filter(function(s) {
-    var ts = sessionTime(s);
-    if (!ts) return false;
-    var age = now - ts.getTime();
-    return age > 7 * msPerDay && age <= 14 * msPerDay;
-  });
-
-  const adhResultProg = calcCompliance(sessions, protocols, 0, { nameFn: exName });
-  const adherenceThisWeek = adhResultProg.overall;
-
-  var painTrendValue = null;
-  var painTrendClass = '';
-  var painTrendDisplay = '\u2014';
-  const avgLast = avgPainOf(last7);
-  const avgPrior = avgPainOf(prior7);
-  if (avgLast !== null && avgPrior !== null) {
-    const diff = avgLast - avgPrior;
-    if (diff < 0) {
-      painTrendDisplay = '\u2193 ' + Math.abs(diff).toFixed(1);
-      painTrendClass = 'improving';
-    } else if (diff > 0) {
-      painTrendDisplay = '\u2191 ' + diff.toFixed(1);
-      painTrendClass = 'worsening';
-    } else {
-      painTrendDisplay = '\u2192 0.0';
-    }
-  }
-
-  // Sessions done this week against what was prescribed. The dots below count
-  // DAYS touched; this counts SESSIONS, which is what the prescription is
-  // actually written in — "3x per week, 2x daily" is 6 sessions, not 3 days.
-  //
-  // A session is one sitting covering the plan, so the target is the most
-  // frequent exercise in it rather than a sum: an extra stretch prescribed daily
-  // does not mean the patient owes another whole session.
-  const sessionsThisWeek = sessions.filter(s => {
-    const ts = sessionTime(s);
-    return ts && (now - ts.getTime()) <= 7 * msPerDay;
-  }).length;
+  // Days exercised against days prescribed, the same thing the dots show. Saved
+  // sessions cannot be counted here: each exercise is its own session, so a plan of
+  // three daily exercises used to read "21/7".
   const weekTarget = protocols.length
-    ? Math.max(...protocols.map(p => weeklyTarget(p)))
+    ? Math.max(...protocols.map(p => frequencyCounts(p).perWeek))
     : 0;
 
   // This week: 7 dots (done / today)
@@ -8017,8 +6590,8 @@ async function renderProgressScreen() {
     '<div class="rd-card rd-prog-card"><div class="rd-prog-card-head">' +
       '<span class="rd-prog-card-title">' + escapeHtml(t('prog.thisWeek')) + '</span>' +
       (weekTarget
-        ? '<span class="rd-prog-count' + (sessionsThisWeek >= weekTarget ? ' met' : '') + '">' +
-            sessionsThisWeek + '<span class="rd-prog-count-of">/' + weekTarget + '</span>' +
+        ? '<span class="rd-prog-count' + (doneCount >= weekTarget ? ' met' : '') + '">' +
+            doneCount + '<span class="rd-prog-count-of"> of ' + weekTarget + ' days</span>' +
           '</span>'
         : '') +
     '</div><div class="rd-prog-dots">' + dots + '</div></div>' +
@@ -8059,14 +6632,6 @@ function timeAgo(isoStr) {
 }
 
 // ── Core helpers ──────────────────────────────────────────────────────────────
-
-async function getThread(a, b) {
-  const snap = await db.collection('messages')
-    .where('participants', 'array-contains', a)
-    .orderBy('timestamp', 'asc').get();
-  return snap.docs.map(d => ({ id: d.id, ...d.data() }))
-    .filter(m => (m.from === a && m.to === b) || (m.from === b && m.to === a));
-}
 
 async function sendMessage(from, to, text) {
   if (!text.trim()) return;
@@ -8188,6 +6753,45 @@ function subscribeThread(containerId, myEmail, otherEmail, emptyMsg) {
 
 // ── Patient-side functions ────────────────────────────────────────────────────
 
+// Everything a patient can read about themselves, as the JSON file the Privacy
+// Policy promises. Videos are listed, not included.
+async function downloadMyData() {
+  const btn = document.getElementById('settingsDownloadBtn');
+  btn.disabled = true;
+  try {
+    const email = currentUser.email;
+    const [user, plan, sessions, messages] = await Promise.all([
+      db.collection('users').doc(email).get(),
+      db.collection('protocols').doc(email).get(),
+      db.collection('sessions').where('patientEmail', '==', email).get(),
+      db.collection('messages').where('participants', 'array-contains', email).get(),
+    ]);
+    const plain = snap => snap.docs.map(d => d.data());
+    // Firestore times print as {seconds, nanoseconds}; people read dates.
+    const readable = (key, value) =>
+      value && typeof value.seconds === 'number' && typeof value.nanoseconds === 'number'
+        ? new Date(value.seconds * 1000).toISOString() : value;
+    const file = JSON.stringify({
+      exportedAt: new Date().toISOString(),
+      account: { email, ...user.data() },
+      exercises: plan.data()?.items || [],
+      sessions: plain(sessions).sort((a, b) => a.date.localeCompare(b.date)),
+      messages: plain(messages),
+    }, readable, 2);
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([file], { type: 'application/json' }));
+    link.download = `motus-my-data-${localDayKey(new Date())}.json`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+    writeAuditLog('data_export', email);
+  } catch (e) {
+    console.error('[Motus] data download failed:', e);
+    showNotice('Your data could not be downloaded. Check your connection and try again.');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 async function deleteMyAccount() {
   // App-styled confirm modal (matches deleteProtocol/disconnect/reject) — replaces
   // the old native confirm(). The deletion runs only if the user confirms.
@@ -8199,9 +6803,8 @@ async function deleteMyAccount() {
       // every collection + Storage and deletes the auth user — far more complete than
       // a client batch, and it works without a recent re-login.
       await (await getFunctions()).httpsCallable('deleteMyAccount')();
-      try { await auth.signOut(); } catch (_) {}
       sessionStorage.clear();
-      showScreen('loginScreen');
+      await signOutAndClearDevice();
     } catch (e) {
       console.error('[Motus] Account deletion failed:', e);
       showNotice('Deletion failed. Please try again or contact support.');
@@ -8414,19 +7017,6 @@ async function sendMessageFromTherapist() {
   }
 }
 
-function showSidebarTooltip(anchor, text) {
-  const existing = document.querySelector('.th-sidebar-tooltip');
-  if (existing) existing.remove();
-  const tip = document.createElement('div');
-  tip.className = 'th-sidebar-tooltip';
-  tip.textContent = text;
-  document.body.appendChild(tip);
-  const r = anchor.getBoundingClientRect();
-  tip.style.top = (r.top + r.height / 2 - tip.offsetHeight / 2) + 'px';
-  tip.style.left = (r.right + 8) + 'px';
-  setTimeout(() => tip.remove(), 2000);
-}
-
 /* ── Invite modal ──────────────────────────────────────────────────────────
    Replaced a collapsible drawer pinned above the caseload. Inviting is
    occasional and deliberate; a permanently expanded panel competing with the
@@ -8450,1121 +7040,6 @@ function closeInviteModal() {
 /* ══════════════════════════════════════════════════════════════════════════
    BOTTOM SHEET — Exercise detail
    ══════════════════════════════════════════════════════════════════════════ */
-
-function showExerciseDetail(protocol) {
-  activeSheetProtocol = protocol;
-  document.getElementById('sheetExName').textContent = protocol.exerciseName || protocol.label || 'Exercise';
-  var sets = protocol.sets || 3;
-  var reps = protocol.reps || 10;
-  var rest = protocol.restSeconds || 30;
-  document.getElementById('sheetExRx').textContent = sets + ' sets \u00d7 ' + reps + ' reps \u00b7 ' + rest + 's rest';
-  var notesEl = document.getElementById('sheetExNotes');
-  if (protocol.notes) {
-    notesEl.textContent = protocol.notes;
-    notesEl.style.display = 'block';
-  } else {
-    notesEl.style.display = 'none';
-  }
-  document.getElementById('sheetBeginBtn').onclick = function() {
-    dismissExerciseDetail();
-    startSessionWithProtocol(activeSheetProtocol);
-  };
-  document.getElementById('sheetBackdrop').style.display = 'block';
-  var sheet = document.getElementById('exerciseSheet');
-  sheet.classList.remove('dismissing');
-  sheet.style.display = 'block';
-}
-
-function dismissExerciseDetail() {
-  var sheet = document.getElementById('exerciseSheet');
-  sheet.classList.add('dismissing');
-  setTimeout(function() {
-    sheet.style.display = 'none';
-    sheet.classList.remove('dismissing');
-    document.getElementById('sheetBackdrop').style.display = 'none';
-  }, 200);
-  activeSheetProtocol = null;
-}
-
-/* ══════════════════════════════════════════════════════════════════════════
-   SECTION 17: ML ANGLE TRAINER
-   ══════════════════════════════════════════════════════════════════════════ */
-
-const _mlModels = new Map();           // jointKey-hand → { type, model }
-let   _mlTrainerCamera    = null;
-let   _mlTrainerFacingMode = 'environment';
-const _mlFilterStates     = {};        // One Euro filter state for ML trainer
-let   _mlCurrentLandmarks = null;
-let   _mlCurrentHand      = null;      // 'left' | 'right' | null — live camera detection
-let   _mlSelectedHand    = null;      // 'left' | 'right' | null — persistent manual selection
-let   _mlMpHands          = null;
-let   _mlFeatureExtractor = null;      // MobileNetV1 α=0.25
-let   _currentFrameFeatures = null;   // cached per-frame 256-dim visual vector
-let   _currentHandLabel   = null;      // 'left' | 'right' | null — set by each onResults
-
-let _mlRecording            = false;
-let _mlRecordFrameCount     = 0;
-let _mlRecordSampleCount    = 0;
-let _mlTotalSamples         = 0;
-let _mlRecordingId          = null;
-let _mlLastRecordingId      = null;
-let _mlLastRecordingCount   = 0;
-let _mlCaptureInFlight      = false;
-let _mlSamplesLoaded        = false;
-let _mlSamplesCache         = null;
-const ML_RECORD_FRAME_INTERVAL        = 5;
-const ML_RECORD_GRID_REFRESH_INTERVAL = 10;
-
-// ── loadMLModels (called at login, background) ─────────────────────────────
-async function loadMLModels() {
-  if (!window.tf) return;
-  try {
-    const [snap] = await Promise.all([
-      db.collection('mlModels').get(),
-      loadMLFeatureExtractor(),
-    ]);
-    for (const doc of snap.docs) {
-      const data          = doc.data();
-      const type          = data.type || 'landmarks';
-      const model         = await window.tf.models.modelFromJSON(JSON.parse(data.topology));
-      const weightTensors = data.weights.map(w => window.tf.tensor(w));
-      model.setWeights(weightTensors);
-      weightTensors.forEach(t => t.dispose());
-      _mlModels.set(doc.id, { type, model });
-    }
-  } catch (e) {
-    console.error('loadMLModels:', e);
-  }
-}
-
-async function loadMLFeatureExtractor() {
-  if (!window.mobilenet) return;
-  try {
-    _mlFeatureExtractor = await window.mobilenet.load({ version: 1, alpha: 0.25 });
-  } catch (e) {
-    console.error('loadMLFeatureExtractor:', e);
-  }
-}
-
-async function extractVisualFeatures(canvas, landmarks) {
-  if (!_mlFeatureExtractor || !canvas || !landmarks) return null;
-  try {
-    const xs  = landmarks.map(l => l.x), ys = landmarks.map(l => l.y);
-    const pad = 0.12;
-    const x0  = Math.max(0, Math.min(...xs) - pad);
-    const y0  = Math.max(0, Math.min(...ys) - pad);
-    const x1  = Math.min(1, Math.max(...xs) + pad);
-    const y1  = Math.min(1, Math.max(...ys) + pad);
-    const cw  = canvas.width, ch = canvas.height;
-
-    const crop = document.createElement('canvas');
-    crop.width = crop.height = 224;
-    crop.getContext('2d').drawImage(
-      canvas,
-      x0 * cw, y0 * ch, (x1 - x0) * cw, (y1 - y0) * ch,
-      0, 0, 224, 224
-    );
-
-    const tensor = _mlFeatureExtractor.infer(crop, true);
-    const result = Array.from(tensor.dataSync());
-    tensor.dispose();
-    return result;
-  } catch (e) {
-    console.error('extractVisualFeatures:', e);
-    return null;
-  }
-}
-
-// ── getTrainedAngle — used throughout app (Sections 9, 16) ────────────────
-function getTrainedAngle(jointKey, landmarks) {
-  if (!_currentHandLabel) return null;
-  const entry = _mlModels.get(`${jointKey}-${_currentHandLabel}`);
-  if (!entry) return null;
-  const flat = landmarks.map(lm => [lm.x, lm.y, lm.z || 0]).flat();
-
-  if (entry.type === 'hybrid') {
-    if (!_currentFrameFeatures) return null;
-    const imgT  = window.tf.tensor2d([_currentFrameFeatures]);
-    const lmT   = window.tf.tensor2d([flat]);
-    const pred  = entry.model.predict([imgT, lmT]);
-    const angle = Math.round(pred.dataSync()[0] * 180);
-    imgT.dispose(); lmT.dispose(); pred.dispose();
-    return Math.max(0, Math.min(180, angle));
-  }
-
-  const input = window.tf.tensor2d([flat]);
-  const pred  = entry.model.predict(input);
-  const angle = Math.round(pred.dataSync()[0] * 180);
-  input.dispose(); pred.dispose();
-  return Math.max(0, Math.min(180, angle));
-}
-
-// ── One Euro Filter for ML trainer landmarks ───────────────────────────────
-function mlOneEuroFilter(id, rawValue, timestamp) {
-  if (!_mlFilterStates[id]) {
-    _mlFilterStates[id] = { prevValue: rawValue, prevDeriv: 0, prevTime: timestamp };
-    return rawValue;
-  }
-  const state  = _mlFilterStates[id];
-  const dt     = (timestamp - state.prevTime) || (1 / 60);
-  const alphaD = calibAlphaFor(1.0, dt);
-  const deriv  = alphaD * ((rawValue - state.prevValue) / dt) + (1 - alphaD) * state.prevDeriv;
-  const cutoff = 1.0 + 0.1 * Math.abs(deriv);
-  const alpha  = calibAlphaFor(cutoff, dt);
-  const value  = alpha * rawValue + (1 - alpha) * state.prevValue;
-  state.prevValue = value;
-  state.prevDeriv = deriv;
-  state.prevTime  = timestamp;
-  return value;
-}
-
-// ── startMLTrainer ─────────────────────────────────────────────────────────
-async function startMLTrainer() {
-  if (!ANGLE_TRACKING_ENABLED) return;
-  _mlTrainerFacingMode = 'environment';
-  Object.keys(_mlFilterStates).forEach(k => delete _mlFilterStates[k]);
-  _mlCurrentLandmarks = null;
-
-  showScreen('mlTrainerScreen');
-
-  const select = document.getElementById('mlJointSelect');
-  if (select) {
-    select.innerHTML = SWEEP_JOINTS
-      .map(j => `<option value="${j.key}">${j.finger} ${j.joint.toUpperCase()}</option>`)
-      .join('');
-  }
-
-  const slider   = document.getElementById('mlAngleSlider');
-  const sliderEl = document.getElementById('mlSliderAngle');
-  if (slider)   slider.value = 90;
-  if (sliderEl) sliderEl.textContent = '90°';
-
-  const notesEl = document.getElementById('mlSessionNotes');
-  if (notesEl) notesEl.value = localStorage.getItem('ml_session_notes') || '';
-
-  await Promise.all([mlRefreshSampleCounts(), mlRefreshModelsList()]);
-
-  if (_mlTrainerCamera) return;
-
-  const hands = new window.Hands({
-    locateFile: file => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`,
-  });
-  hands.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.85, minTrackingConfidence: 0.75 });
-  hands.onResults(mlOnResults);
-  _mlMpHands = hands;
-
-  mlStartCamera();
-}
-
-// ── mlStartCamera ──────────────────────────────────────────────────────────
-function mlStartCamera() {
-  const video      = document.getElementById('mlVideo');
-  const overlay    = document.getElementById('mlOverlay');
-  const overlayMsg = document.getElementById('mlOverlayMsg');
-
-  if (isMobile()) {
-    const mirror = _mlTrainerFacingMode === 'user' ? 'scaleX(-1)' : 'none';
-    if (video) video.style.transform = mirror;
-    const canvas = document.getElementById('mlCanvas');
-    if (canvas) canvas.style.transform = mirror;
-  }
-
-  if (overlayMsg) overlayMsg.textContent = 'REQUESTING CAMERA...';
-
-  if (isMobile()) {
-    let active = true;
-    _mlTrainerCamera = { stop: () => { active = false; } };
-
-    navigator.mediaDevices.getUserMedia({
-      video: { facingMode: _mlTrainerFacingMode, width: { ideal: 1280 }, height: { ideal: 720 } },
-      audio: false,
-    }).then(stream => {
-      video.srcObject = stream;
-      const offCanvas = document.createElement('canvas');
-      const offCtx    = offCanvas.getContext('2d');
-
-      const processFrame = async () => {
-        if (!active) return;
-        if (video.readyState >= 2) {
-          const maxW = 1280, maxH = 720;
-          const scale = Math.min(maxW / video.videoWidth, maxH / video.videoHeight, 1);
-          offCanvas.width  = Math.round(video.videoWidth  * scale);
-          offCanvas.height = Math.round(video.videoHeight * scale);
-          offCtx.drawImage(video, 0, 0, offCanvas.width, offCanvas.height);
-          try { await _mlMpHands.send({ image: offCanvas }); } catch(e) {}
-        }
-        if (active) requestAnimationFrame(processFrame);
-      };
-
-      video.onloadedmetadata = () => {
-        video.play();
-        if (overlay) overlay.classList.add('hidden');
-        video.classList.add('ready');
-        processFrame();
-      };
-
-      _mlTrainerCamera = {
-        stop: () => {
-          active = false;
-          stream.getTracks().forEach(t => t.stop());
-          video.srcObject = null;
-          video.classList.remove('ready');
-        }
-      };
-    }).catch(err => {
-      if (overlay)    overlay.classList.remove('hidden');
-      if (overlayMsg) overlayMsg.textContent = 'CAMERA ACCESS DENIED';
-      console.error(err);
-    });
-  } else {
-    let active = true;
-    _mlTrainerCamera = { stop: () => { active = false; } };
-
-    navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: _mlTrainerFacingMode }, width: { ideal: 1280 }, height: { ideal: 720 } },
-      audio: false,
-    }).then(stream => {
-      video.srcObject = stream;
-
-      const processFrame = async () => {
-        if (!active) return;
-        if (video.readyState >= 2) {
-          try { await _mlMpHands.send({ image: video }); } catch(e) {}
-        }
-        if (active) requestAnimationFrame(processFrame);
-      };
-
-      video.onloadedmetadata = () => {
-        video.play();
-        if (overlay) overlay.classList.add('hidden');
-        video.classList.add('ready');
-        processFrame();
-      };
-
-      _mlTrainerCamera = {
-        stop: () => {
-          active = false;
-          stream.getTracks().forEach(t => t.stop());
-          video.srcObject = null;
-          video.classList.remove('ready');
-        }
-      };
-    }).catch(err => {
-      if (overlay)    overlay.classList.remove('hidden');
-      if (overlayMsg) overlayMsg.textContent = 'CAMERA ACCESS DENIED';
-      console.error(err);
-    });
-  }
-}
-
-// ── mlOnResults ────────────────────────────────────────────────────────────
-function mlOnResults(results) {
-  const canvas   = document.getElementById('mlCanvas');
-  const trackDot = document.getElementById('mlTrackDot');
-  if (!canvas) return;
-
-  const ctx  = canvas.getContext('2d');
-  const srcW = results.image.width, srcH = results.image.height;
-  const size = Math.min(srcW, srcH);
-  const cropX = (srcW - size) / 2, cropY = (srcH - size) / 2;
-  canvas.width = size; canvas.height = size;
-  ctx.drawImage(results.image, cropX, cropY, size, size, 0, 0, size, size);
-
-  const liveEl = document.getElementById('mlLiveAngle');
-
-  const handEl = document.getElementById('mlHandLabel');
-
-  if (!results.multiHandLandmarks || results.multiHandLandmarks.length === 0 || !sweepIsRealHand(results.multiHandLandmarks[0])) {
-    _mlCurrentLandmarks = null;
-    _mlCurrentHand      = null;
-    _currentHandLabel   = null;
-    _mlRecordFrameCount = 0;
-    if (trackDot) trackDot.classList.remove('active');
-    if (liveEl)   liveEl.textContent = '—';
-    if (handEl)   handEl.textContent = '—';
-    return;
-  }
-
-  const rawHand = (results.multiHandedness?.[0]?.label || '').toLowerCase();
-  const hand = rawHand === 'left' ? 'right' : rawHand === 'right' ? 'left' : null;
-  if (hand !== _mlCurrentHand) {
-    _mlCurrentHand  = hand;
-    _currentHandLabel = hand;
-    if (hand) mlSetHand(hand);
-  }
-  if (handEl) handEl.textContent = hand ? hand.charAt(0).toUpperCase() + hand.slice(1) : '—';
-
-  const t   = performance.now() / 1000;
-  const raw = results.multiHandLandmarks[0];
-  const landmarks = raw.map((lm, i) => ({
-    ...lm,
-    x: mlOneEuroFilter(`${i}-x`, lm.x, t),
-    y: mlOneEuroFilter(`${i}-y`, lm.y, t),
-    z: mlOneEuroFilter(`${i}-z`, lm.z || 0, t),
-  }));
-
-  _mlCurrentLandmarks = landmarks;
-  if (trackDot) trackDot.classList.add('active');
-  extractVisualFeatures(canvas, landmarks).then(f => { _currentFrameFeatures = f; });
-
-  const drawLm = landmarks.map(lm => ({
-    ...lm,
-    x: (lm.x * srcW - cropX) / size,
-    y: (lm.y * srcH - cropY) / size,
-  }));
-  calibDrawLandmarks(ctx, drawLm);
-
-  const select = document.getElementById('mlJointSelect');
-  if (!select || !liveEl) return;
-  const jDef  = SWEEP_JOINTS.find(j => j.key === select.value);
-  if (!jDef) return;
-
-  const trained = getTrainedAngle(select.value, landmarks);
-  const angle   = trained !== null
-    ? trained
-    : Math.round(getJointAngle(landmarks, [jDef.def.a, jDef.def.b, jDef.def.c]));
-
-  liveEl.textContent  = angle + '°';
-  liveEl.style.color  = trained !== null ? 'var(--green)' : '';
-
-  if (_mlRecording && _mlCurrentLandmarks) {
-    _mlRecordFrameCount++;
-    if (_mlRecordFrameCount >= ML_RECORD_FRAME_INTERVAL) {
-      _mlRecordFrameCount = 0;
-      mlAutoCapture();
-    }
-  }
-}
-
-
-// ── mlSaveNotes ────────────────────────────────────────────────────────────
-function mlSaveNotes() {
-  const el = document.getElementById('mlSessionNotes');
-  if (el) localStorage.setItem('ml_session_notes', el.value);
-}
-
-// ── mlOnJointChange ────────────────────────────────────────────────────────
-async function mlOnJointChange() {
-  const undoBar = document.getElementById('mlUndoBar');
-  if (undoBar) undoBar.style.display = 'none';
-  _mlLastRecordingId = null;
-  _mlSamplesLoaded   = false;
-  _mlSamplesCache    = null;
-  const samplesBody    = document.getElementById('mlSamplesBody');
-  const samplesChevron = document.getElementById('mlSamplesChevron');
-  if (samplesBody)    samplesBody.style.display    = 'none';
-  if (samplesChevron) samplesChevron.textContent   = '▸';
-  const select = document.getElementById('mlJointSelect');
-  if (select) await mlRefreshSampleCounts(select.value);
-}
-
-// ── mlOnSlider ─────────────────────────────────────────────────────────────
-function mlOnSlider(value) {
-  const el = document.getElementById('mlSliderAngle');
-  if (el) el.textContent = value + '°';
-}
-
-function mlAngleBucket(angle) {
-  if (angle < 0)    return 'hyp';
-  if (angle === 0)  return '0';
-  if (angle <= 30)  return '1';
-  if (angle <= 60)  return '31';
-  if (angle <= 90)  return '61';
-  if (angle <= 120) return '91';
-  if (angle <= 150) return '121';
-  return '151';
-}
-
-// ── mlAutoCapture — called every ML_RECORD_FRAME_INTERVAL frames during recording
-async function mlAutoCapture() {
-  if (!_mlRecording || !_mlCurrentLandmarks || !_mlSelectedHand) return;
-  if (_mlCaptureInFlight) return;
-  _mlCaptureInFlight = true;
-
-  const select = document.getElementById('mlJointSelect');
-  const slider = document.getElementById('mlAngleSlider');
-  if (!select || !slider) { _mlCaptureInFlight = false; return; }
-
-  const joint      = `${select.value}-${_mlSelectedHand}`;
-  const trueAngle  = parseInt(slider.value);
-  const lmSnapshot = _mlCurrentLandmarks.slice();
-  const landmarks  = lmSnapshot.flatMap(lm => [lm.x, lm.y, lm.z || 0]);
-  const notes      = document.getElementById('mlSessionNotes')?.value?.trim() || '';
-  const sample     = {
-    landmarks, trueAngle,
-    recordedAt:  new Date().toISOString(),
-    recordedBy:  currentUser?.email || '',
-    recordingId: _mlRecordingId,
-    notes,
-    ...(_currentFrameFeatures ? { imageFeatures: _currentFrameFeatures } : {}),
-  };
-
-  const countEl = document.getElementById('mlRecordCount');
-
-  try {
-    const chunkIdx  = Math.floor(_mlTotalSamples / 50);
-    const chunkId   = `${joint}_chunk_${chunkIdx}`;
-    const bucketKey = `histogram.b${Math.min(17, Math.floor(trueAngle / 10))}`;
-    const orient    = mlClassifyOrientation(lmSnapshot);
-    const gridKey   = `grid_${orient}_${mlAngleBucket(trueAngle)}`;
-
-    const batch = db.batch();
-    batch.set(
-      db.collection('trainingChunks').doc(chunkId),
-      { joint, chunk: chunkIdx, samples: firebase.firestore.FieldValue.arrayUnion(sample) },
-      { merge: true }
-    );
-    batch.set(
-      db.collection('trainingMeta').doc(joint),
-      { joint, totalSamples: firebase.firestore.FieldValue.increment(1), [bucketKey]: firebase.firestore.FieldValue.increment(1), [gridKey]: firebase.firestore.FieldValue.increment(1) },
-      { merge: true }
-    );
-    await batch.commit();
-
-    _mlTotalSamples++;
-    _mlRecordSampleCount++;
-    if (countEl) countEl.textContent = _mlRecordSampleCount;
-
-    if (_mlRecordSampleCount % ML_RECORD_GRID_REFRESH_INTERVAL === 0) {
-      mlRefreshSampleCounts();
-    }
-  } catch (e) {
-    console.error('mlAutoCapture:', e);
-    if (countEl) countEl.textContent = 'err';
-  } finally {
-    _mlCaptureInFlight = false;
-  }
-}
-
-// ── mlStartRecording / mlStopRecording ─────────────────────────────────────
-async function mlStartRecording() {
-  if (_mlRecording || !_mlSelectedHand) return;
-  const select    = document.getElementById('mlJointSelect');
-  const slider    = document.getElementById('mlAngleSlider');
-  const startBtn  = document.getElementById('mlRecordStartBtn');
-  const stopBtn   = document.getElementById('mlRecordStopBtn');
-  const countEl   = document.getElementById('mlRecordCount');
-  const indicator = document.getElementById('mlRecordingIndicator');
-  const undoBar   = document.getElementById('mlUndoBar');
-
-  if (select) {
-    const joint = `${select.value}-${_mlSelectedHand}`;
-    const meta  = await db.collection('trainingMeta').doc(joint).get();
-    _mlTotalSamples = meta.exists ? (meta.data().totalSamples || 0) : 0;
-  }
-
-  _mlRecording         = true;
-  _mlRecordFrameCount  = 0;
-  _mlRecordSampleCount = 0;
-  _mlRecordingId       = Date.now().toString();
-
-  if (slider)    slider.disabled        = true;
-  if (startBtn)  startBtn.style.display = 'none';
-  if (stopBtn)   stopBtn.style.display  = '';
-  if (countEl)   countEl.textContent    = '0';
-  if (indicator) indicator.style.display = '';
-  if (undoBar)   undoBar.style.display   = 'none';
-  document.querySelector('.ml-capture-panel')?.classList.add('ml-recording');
-}
-
-function mlStopRecording() {
-  if (!_mlRecording) return;
-  const slider    = document.getElementById('mlAngleSlider');
-  const startBtn  = document.getElementById('mlRecordStartBtn');
-  const stopBtn   = document.getElementById('mlRecordStopBtn');
-  const indicator = document.getElementById('mlRecordingIndicator');
-  const undoBar   = document.getElementById('mlUndoBar');
-  const undoLabel = document.getElementById('mlUndoLabel');
-
-  _mlLastRecordingId    = _mlRecordingId;
-  _mlLastRecordingCount = _mlRecordSampleCount;
-  _mlRecording          = false;
-  _mlRecordFrameCount   = 0;
-  _mlRecordingId        = null;
-
-  if (slider)   { slider.value = 90; slider.disabled = false; mlOnSlider(90); }
-  if (startBtn) startBtn.style.display = '';
-  if (stopBtn)   stopBtn.style.display  = 'none';
-  if (indicator) indicator.style.display = 'none';
-  document.querySelector('.ml-capture-panel')?.classList.remove('ml-recording');
-
-  if (undoBar && _mlLastRecordingCount > 0) {
-    if (undoLabel) undoLabel.textContent = `Discard last recording (${_mlLastRecordingCount} samples)`;
-    undoBar.style.display = '';
-  }
-
-  mlRefreshSampleCounts();
-}
-
-// ── mlUndoLastRecording ────────────────────────────────────────────────────
-async function mlUndoLastRecording() {
-  if (!_mlLastRecordingId || !_mlSelectedHand) return;
-  const select  = document.getElementById('mlJointSelect');
-  const undoBtn = document.getElementById('mlUndoBtn');
-  const undoBar = document.getElementById('mlUndoBar');
-  if (!select || !undoBtn) return;
-
-  const joint = `${select.value}-${_mlSelectedHand}`;
-  undoBtn.disabled    = true;
-  undoBtn.textContent = 'Removing...';
-
-  try {
-    const snap  = await db.collection('trainingChunks').where('joint', '==', joint).get();
-    const batch = db.batch();
-    const rid   = _mlLastRecordingId;
-
-    for (const doc of snap.docs) {
-      const kept = (doc.data().samples || []).filter(s => s.recordingId !== rid);
-      if (kept.length !== (doc.data().samples || []).length) {
-        batch.update(doc.ref, { samples: kept });
-      }
-    }
-    await batch.commit();
-
-    const remaining = snap.docs.flatMap(d => (d.data().samples || []).filter(s => s.recordingId !== rid));
-    const newMeta   = { joint, totalSamples: remaining.length };
-    for (const s of remaining) {
-      const bk = `histogram.b${Math.min(17, Math.floor(s.trueAngle / 10))}`;
-      newMeta[bk] = (newMeta[bk] || 0) + 1;
-      const lm     = s.landmarks;
-      const lmObjs = Array.isArray(lm[0])
-        ? lm.map(([x, y, z]) => ({ x, y, z }))
-        : Array.from({ length: lm.length / 3 }, (_, i) => ({ x: lm[i*3], y: lm[i*3+1], z: lm[i*3+2] }));
-      const orient = mlClassifyOrientation(lmObjs);
-      const gk = `grid_${orient}_${mlAngleBucket(s.trueAngle)}`;
-      newMeta[gk] = (newMeta[gk] || 0) + 1;
-    }
-    await db.collection('trainingMeta').doc(joint).set(newMeta);
-
-    _mlLastRecordingId    = null;
-    _mlLastRecordingCount = 0;
-    undoBtn.textContent = 'Removed!';
-    mlRefreshSampleCounts();
-    setTimeout(() => { if (undoBar) undoBar.style.display = 'none'; }, 900);
-  } catch (e) {
-    console.error('mlUndoLastRecording:', e);
-    undoBtn.disabled    = false;
-    undoBtn.textContent = 'Discard';
-  }
-}
-
-// ── mlClearJoint ───────────────────────────────────────────────────────────
-async function mlClearJoint() {
-  const select  = document.getElementById('mlJointSelect');
-  const clearBtn = document.querySelector('.ml-clear-btn');
-  if (!select) return;
-
-  if (!_mlSelectedHand) { showNotice('Select LEFT or RIGHT before clearing.'); return; }
-  const hand = _mlSelectedHand;
-
-  const joint = `${select.value}-${hand}`;
-  if (clearBtn) { clearBtn.disabled = true; clearBtn.textContent = 'Clearing...'; }
-
-  try {
-    const snap  = await db.collection('trainingChunks').where('joint', '==', joint).get();
-    const batch = db.batch();
-    snap.docs.forEach(d => batch.delete(d.ref));
-    batch.delete(db.collection('trainingMeta').doc(joint));
-    await batch.commit();
-
-    _mlLastRecordingId    = null;
-    _mlLastRecordingCount = 0;
-    const undoBar = document.getElementById('mlUndoBar');
-    if (undoBar) undoBar.style.display = 'none';
-    if (clearBtn) clearBtn.textContent = 'Cleared!';
-    setTimeout(() => { if (clearBtn) { clearBtn.disabled = false; clearBtn.textContent = 'Clear all samples for this joint'; } }, 1200);
-    mlRefreshSampleCounts();
-  } catch (e) {
-    console.error('mlClearJoint:', e);
-    if (clearBtn) { clearBtn.disabled = false; clearBtn.textContent = 'Clear all samples for this joint'; }
-  }
-}
-
-// ── trainMLModel ───────────────────────────────────────────────────────────
-async function trainMLModel() {
-  if (!window.tf || !_mlSelectedHand) return;
-  const select       = document.getElementById('mlJointSelect');
-  const trainBtn     = document.getElementById('mlTrainBtn');
-  const statusEl     = document.getElementById('mlTrainStatus');
-  const progressWrap = document.getElementById('mlProgressWrap');
-  const progressBar  = document.getElementById('mlProgressBar');
-  if (!select || !trainBtn || !statusEl) return;
-
-  const joint = `${select.value}-${_mlSelectedHand}`;
-  trainBtn.disabled    = true;
-  trainBtn.textContent = 'Loading samples...';
-  if (statusEl)      statusEl.textContent  = '';
-  if (progressWrap)  progressWrap.style.display = 'block';
-  if (progressBar)   progressBar.style.width    = '0%';
-
-  try {
-    const snap    = await db.collection('trainingChunks').where('joint', '==', joint).get();
-    const samples = snap.docs.flatMap(d => d.data().samples);
-
-    if (samples.length === 0) {
-      statusEl.textContent = 'No samples found.';
-      trainBtn.disabled = false; trainBtn.textContent = 'Train Model';
-      return;
-    }
-
-    const hybridSamples = samples.filter(s => Array.isArray(s.imageFeatures) && s.imageFeatures.length === 256);
-    const useHybrid     = hybridSamples.length >= 10;
-
-    statusEl.textContent = useHybrid
-      ? `Training hybrid model on ${hybridSamples.length} samples...`
-      : `Training on ${samples.length} samples...${hybridSamples.length > 0 ? ` (${hybridSamples.length} have visual features — need 10 for hybrid)` : ''}`;
-
-    const epochs = 100;
-    let model, mae;
-
-    if (useHybrid) {
-      const imgXs = window.tf.tensor2d(hybridSamples.map(s => s.imageFeatures));
-      const lmXs  = window.tf.tensor2d(hybridSamples.map(s => s.landmarks.flat()));
-      const ys    = window.tf.tensor2d(hybridSamples.map(s => [s.trueAngle / 180]));
-
-      const imgInput = window.tf.input({ shape: [256] });
-      const lmInput  = window.tf.input({ shape: [63] });
-      const merged   = window.tf.layers.concatenate().apply([imgInput, lmInput]);
-      const d1       = window.tf.layers.dense({ units: 128, activation: 'relu' }).apply(merged);
-      const d2       = window.tf.layers.dense({ units: 64,  activation: 'relu' }).apply(d1);
-      const out      = window.tf.layers.dense({ units: 1 }).apply(d2);
-      model          = window.tf.model({ inputs: [imgInput, lmInput], outputs: out });
-      model.compile({ optimizer: window.tf.train.adam(0.001), loss: 'meanSquaredError' });
-
-      await model.fit([imgXs, lmXs], ys, {
-        epochs,
-        validationSplit: 0.1,
-        callbacks: { onEpochEnd: (epoch) => {
-          if (progressBar) progressBar.style.width = `${Math.round((epoch + 1) / epochs * 100)}%`;
-        }},
-      });
-
-      const pred       = model.predict([imgXs, lmXs]);
-      const predAngles = Array.from(pred.dataSync()).map(v => v * 180);
-      mae              = predAngles.reduce((s, v, i) => s + Math.abs(v - hybridSamples[i].trueAngle), 0) / predAngles.length;
-      pred.dispose();
-
-      const weights = model.getWeights().map(w => Array.from(w.dataSync()));
-      await db.collection('mlModels').doc(joint).set({
-        type:        'hybrid',
-        topology:    JSON.stringify(model.toJSON()),
-        weights,
-        sampleCount: hybridSamples.length,
-        trainedAt:   new Date().toISOString(),
-        mae:         parseFloat(mae.toFixed(2)),
-      });
-
-      _mlModels.set(joint, { type: 'hybrid', model });
-      imgXs.dispose(); lmXs.dispose(); ys.dispose();
-    } else {
-      const xs = window.tf.tensor2d(samples.map(s => s.landmarks.flat()));
-      const ys = window.tf.tensor2d(samples.map(s => [s.trueAngle / 180]));
-
-      model = window.tf.sequential({ layers: [
-        window.tf.layers.dense({ inputShape: [63], units: 64, activation: 'relu' }),
-        window.tf.layers.dense({ units: 32, activation: 'relu' }),
-        window.tf.layers.dense({ units: 1 }),
-      ]});
-      model.compile({ optimizer: window.tf.train.adam(0.001), loss: 'meanSquaredError' });
-
-      await model.fit(xs, ys, {
-        epochs,
-        validationSplit: samples.length >= 10 ? 0.1 : 0,
-        callbacks: { onEpochEnd: (epoch) => {
-          if (progressBar) progressBar.style.width = `${Math.round((epoch + 1) / epochs * 100)}%`;
-        }},
-      });
-
-      const pred       = model.predict(xs);
-      const predAngles = Array.from(pred.dataSync()).map(v => v * 180);
-      mae              = predAngles.reduce((s, v, i) => s + Math.abs(v - samples[i].trueAngle), 0) / predAngles.length;
-      pred.dispose();
-
-      const weights = model.getWeights().map(w => Array.from(w.dataSync()));
-      await db.collection('mlModels').doc(joint).set({
-        topology:    JSON.stringify(model.toJSON()),
-        weights,
-        sampleCount: samples.length,
-        trainedAt:   new Date().toISOString(),
-        mae:         parseFloat(mae.toFixed(2)),
-      });
-
-      _mlModels.set(joint, { type: 'landmarks', model });
-      xs.dispose(); ys.dispose();
-    }
-
-    statusEl.textContent = `Done — avg error: ${mae.toFixed(1)}°`;
-    trainBtn.textContent = 'Train Again';
-    trainBtn.disabled    = false;
-    await mlRefreshModelsList();
-  } catch (e) {
-    statusEl.textContent = 'Training failed.';
-    trainBtn.textContent = 'Train Model';
-    trainBtn.disabled    = false;
-    console.error(e);
-  }
-}
-
-// ── mlSetHand ──────────────────────────────────────────────────────────────
-function mlSetHand(hand) {
-  _mlSelectedHand  = hand;
-  _mlSamplesLoaded = false;
-  _mlSamplesCache  = null;
-  const samplesBody    = document.getElementById('mlSamplesBody');
-  const samplesChevron = document.getElementById('mlSamplesChevron');
-  if (samplesBody)    samplesBody.style.display    = 'none';
-  if (samplesChevron) samplesChevron.textContent   = '▸';
-  const leftBtn  = document.getElementById('mlHandBtnLeft');
-  const rightBtn = document.getElementById('mlHandBtnRight');
-  if (leftBtn)  leftBtn.classList.toggle('active',  hand === 'left');
-  if (rightBtn) rightBtn.classList.toggle('active', hand === 'right');
-  mlRefreshSampleCounts();
-}
-
-// ── mlRefreshSampleCounts ──────────────────────────────────────────────────
-async function mlRefreshSampleCounts(joint) {
-  const select   = document.getElementById('mlJointSelect');
-  const baseKey  = joint || (select ? select.value : null);
-  if (!baseKey || !_mlSelectedHand) return;
-  const j        = `${baseKey}-${_mlSelectedHand}`;
-  const countEl  = document.getElementById('mlSampleCount');
-  const trainBtn = document.getElementById('mlTrainBtn');
-
-  try {
-    const [meta, allMeta] = await Promise.all([
-      db.collection('trainingMeta').doc(j).get(),
-      db.collection('trainingMeta').get(),
-    ]);
-    const jointCount  = meta.exists ? meta.data().totalSamples : 0;
-    const grandTotal  = allMeta.docs.reduce((sum, d) => sum + (d.data().totalSamples || 0), 0);
-
-    if (countEl) countEl.textContent = `${jointCount} sample${jointCount !== 1 ? 's' : ''}`;
-    if (trainBtn) {
-      trainBtn.disabled    = jointCount < 100;
-      trainBtn.textContent = jointCount < 100 ? `Train Model (need ${100 - jointCount} more)` : 'Train Model';
-    }
-
-    const labelEl = document.getElementById('mlStatJointLabel');
-    const jCountEl = document.getElementById('mlStatJointCount');
-    const totalEl  = document.getElementById('mlStatTotal');
-    if (labelEl && select) {
-      const optText = select.options[select.selectedIndex]?.text || baseKey;
-      const handStr = _mlSelectedHand ? ` (${_mlSelectedHand})` : '';
-      labelEl.textContent = `Samples for ${optText}${handStr}`;
-    }
-    if (jCountEl) jCountEl.textContent = jointCount;
-    if (totalEl)  totalEl.textContent  = grandTotal;
-
-    const docData = meta.exists ? meta.data() : {};
-    const grid = {};
-    Object.keys(docData).forEach(k => { if (k.startsWith('grid_')) grid[k] = docData[k]; });
-    mlRenderGrid(grid);
-  } catch (e) {
-    console.error(e);
-  }
-}
-
-// ── mlClassifyOrientation / mlRenderGrid ───────────────────────────────────
-let _mlSuggestedAngle = null;
-
-function mlPalmNormal(landmarks) {
-  const w = landmarks[0], p1 = landmarks[5], p5 = landmarks[17];
-  const ax = p5.x - w.x, ay = p5.y - w.y, az = (p5.z || 0) - (w.z || 0);
-  const bx = p1.x - w.x, by = p1.y - w.y, bz = (p1.z || 0) - (w.z || 0);
-  const nx = ay * bz - az * by;
-  const ny = az * bx - ax * bz;
-  const nz = ax * by - ay * bx;
-  const mag = Math.sqrt(nx * nx + ny * ny + nz * nz);
-  return mag === 0 ? { nx: 0, ny: 0, nz: 0 } : { nx: nx / mag, ny: ny / mag, nz: nz / mag };
-}
-
-function mlClassifyOrientation(landmarks) {
-  const { nx, ny, nz } = mlPalmNormal(landmarks);
-  const ax = Math.abs(nx), ay = Math.abs(ny), az = Math.abs(nz);
-  if (az >= ax && az >= ay) return nz > 0 ? 'toward' : 'away';
-  if (ay >= ax && ay >= az) return ny < 0 ? 'up' : 'down';  // image y inverted
-  return nx > 0 ? 'right' : 'left';
-}
-
-function mlRenderGrid(grid) {
-  const gridEl  = document.getElementById('mlCoverageGrid');
-  const labelEl = document.getElementById('mlNextAngleLabel');
-  const useBtn  = document.getElementById('mlUseBtn');
-  if (!gridEl) return;
-
-  const ORIENTS = [
-    { key: 'toward', label: 'TOWARD' },
-    { key: 'away',   label: 'AWAY'   },
-    { key: 'up',     label: 'UP'     },
-    { key: 'down',   label: 'DOWN'   },
-    { key: 'left',   label: 'LEFT'   },
-    { key: 'right',  label: 'RIGHT'  },
-  ];
-  const BUCKETS = [
-    { key: 'hyp', label: '<0',      mid: -15 },
-    { key: '0',   label: '0',       mid: 0   },
-    { key: '1',   label: '1-30',    mid: 15  },
-    { key: '31',  label: '31-60',   mid: 45  },
-    { key: '61',  label: '61-90',   mid: 75  },
-    { key: '91',  label: '91-120',  mid: 105 },
-    { key: '121', label: '121-150', mid: 135 },
-    { key: '151', label: '151-180', mid: 165 },
-  ];
-
-  const cells     = ORIENTS.map(o => BUCKETS.map(b => grid[`grid_${o.key}_${b.key}`] || 0));
-  const allCounts = cells.flat();
-  const minCount  = Math.min(...allCounts);
-  const minFlat   = allCounts.indexOf(minCount);
-  const minOi     = Math.floor(minFlat / BUCKETS.length);
-  const minBi     = minFlat % BUCKETS.length;
-  _mlSuggestedAngle = BUCKETS[minBi].mid;
-
-  if (labelEl) labelEl.textContent = `Suggested: ${_mlSuggestedAngle}° (${ORIENTS[minOi].label})`;
-  if (useBtn)  useBtn.disabled = false;
-
-  gridEl.innerHTML = `
-    <div class="ml-grid-row ml-grid-header">
-      <div class="ml-grid-orient-label"></div>
-      ${BUCKETS.map(b => `<div class="ml-grid-col-label">${b.label}</div>`).join('')}
-    </div>
-    ${ORIENTS.map((o, oi) => `
-      <div class="ml-grid-row">
-        <div class="ml-grid-orient-label">${o.label}</div>
-        ${BUCKETS.map((b, bi) => {
-          const count  = cells[oi][bi];
-          const pct    = Math.min(100, Math.round(count / 30 * 100));
-          const isDone = count >= 30;
-          const isMin  = oi === minOi && bi === minBi;
-          const style  = isMin || isDone ? '' : `--pct:${pct}%`;
-          return `<div class="ml-grid-cell${isDone ? ' ml-grid-cell--done' : ''}${isMin ? ' ml-grid-cell--target' : ''}" style="${style}" title="${count}/30"></div>`;
-        }).join('')}
-      </div>
-    `).join('')}
-  `;
-}
-
-function mlUseSuggested() {
-  if (_mlSuggestedAngle === null) return;
-  const slider = document.getElementById('mlAngleSlider');
-  if (slider) { slider.value = _mlSuggestedAngle; mlOnSlider(_mlSuggestedAngle); }
-}
-
-// ── mlRefreshModelsList ────────────────────────────────────────────────────
-async function mlRefreshModelsList() {
-  const list = document.getElementById('mlModelsList');
-  if (!list) return;
-
-  try {
-    const snap = await db.collection('mlModels').get();
-    if (snap.empty) {
-      list.textContent = 'No models trained yet.';
-      return;
-    }
-    list.innerHTML = snap.docs.map(doc => {
-      const d = doc.data();
-      return `<div class="ml-model-row">
-        <span class="ml-model-joint">${doc.id}</span>
-        <span class="ml-model-meta">${d.sampleCount} samples — ${d.mae}° avg error</span>
-      </div>`;
-    }).join('');
-  } catch (e) {
-    list.textContent = 'Failed to load.';
-    console.error(e);
-  }
-}
-
-// ── mlFlipCamera ───────────────────────────────────────────────────────────
-function mlFlipCamera() {
-  _mlTrainerFacingMode = _mlTrainerFacingMode === 'environment' ? 'user' : 'environment';
-  if (_mlTrainerCamera) { _mlTrainerCamera.stop(); _mlTrainerCamera = null; }
-  Object.keys(_mlFilterStates).forEach(k => delete _mlFilterStates[k]);
-  mlStartCamera();
-}
-
-// ── mlToggleStats ──────────────────────────────────────────────────────────
-function mlToggleStats() {
-  const body    = document.getElementById('mlStatsBody');
-  const chevron = document.getElementById('mlStatsChevron');
-  const card    = document.getElementById('mlStatsCard');
-  if (!body) return;
-  const open = body.style.display === 'none';
-  body.style.display = open ? 'block' : 'none';
-  if (chevron) chevron.textContent = open ? '▾' : '▸';
-  if (open && card) setTimeout(() => card.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 20);
-}
-
-// ── mlToggleModels ─────────────────────────────────────────────────────────
-function mlToggleModels() {
-  const body    = document.getElementById('mlModelsBody');
-  const chevron = document.getElementById('mlModelsChevron');
-  const card    = document.getElementById('mlModelsCard');
-  if (!body) return;
-  const open = body.style.display === 'none';
-  body.style.display  = open ? 'block' : 'none';
-  if (chevron) chevron.textContent = open ? '▾' : '▸';
-  if (open && card) setTimeout(() => card.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 20);
-}
-
-// ── mlToggleSamples ────────────────────────────────────────────────────────
-async function mlToggleSamples() {
-  const body    = document.getElementById('mlSamplesBody');
-  const chevron = document.getElementById('mlSamplesChevron');
-  const card    = document.getElementById('mlSamplesCard');
-  if (!body) return;
-  const open = body.style.display === 'none';
-  body.style.display = open ? 'block' : 'none';
-  if (chevron) chevron.textContent = open ? '▾' : '▸';
-  if (open) {
-    if (!_mlSamplesLoaded) await mlLoadSamples();
-    if (card) setTimeout(() => card.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 20);
-  }
-}
-
-// ── mlLoadSamples ──────────────────────────────────────────────────────────
-async function mlLoadSamples() {
-  const select = document.getElementById('mlJointSelect');
-  const listEl = document.getElementById('mlSamplesList');
-  if (!select || !listEl || !_mlSelectedHand) return;
-
-  const joint = `${select.value}-${_mlSelectedHand}`;
-  listEl.innerHTML = '<div class="ml-samples-loading">Loading...</div>';
-
-  try {
-    const snap = await db.collection('trainingChunks').where('joint', '==', joint).get();
-    const all  = snap.docs.flatMap(d => d.data().samples || []);
-
-    _mlSamplesCache  = { joint, snap };
-    _mlSamplesLoaded = true;
-
-    mlRenderSamples(all);
-  } catch (e) {
-    console.error('mlLoadSamples:', e);
-    listEl.innerHTML = '<div class="ml-samples-loading">Failed to load.</div>';
-  }
-}
-
-// ── mlRenderSamples ────────────────────────────────────────────────────────
-function mlRenderSamples(samples) {
-  const listEl = document.getElementById('mlSamplesList');
-  if (!listEl) return;
-
-  if (!samples.length) {
-    listEl.innerHTML = '<div class="ml-samples-loading">No samples recorded yet.</div>';
-    return;
-  }
-
-  // Group by date, then by recordingId within each date
-  const byDate = {};
-  for (const s of samples) {
-    const date = (s.recordedAt || '').slice(0, 10) || 'Unknown';
-    if (!byDate[date]) byDate[date] = {};
-    const rid = s.recordingId || `__manual_${s.recordedAt}`;
-    if (!byDate[date][rid]) byDate[date][rid] = [];
-    byDate[date][rid].push(s);
-  }
-
-  const dates = Object.keys(byDate).sort((a, b) => b.localeCompare(a));
-
-  listEl.innerHTML = dates.map((date, di) => {
-    const sessions = byDate[date];
-    const rids     = Object.keys(sessions).sort((a, b) => {
-      const ta = sessions[a][0]?.recordedAt || '';
-      const tb = sessions[b][0]?.recordedAt || '';
-      return tb.localeCompare(ta);
-    });
-    const dateTotal = rids.reduce((n, r) => n + sessions[r].length, 0);
-    const bodyId    = `mlSamplesDate_${di}`;
-
-    const rows = rids.map(rid => {
-      const ss      = sessions[rid];
-      const time    = new Date(ss[0].recordedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-      const minAng  = Math.min(...ss.map(s => s.trueAngle));
-      const maxAng  = Math.max(...ss.map(s => s.trueAngle));
-      const isManual = rid.startsWith('__manual_');
-      const deleteArg = isManual ? `null,'${ss[0].recordedAt}',this` : `'${rid}',null,this`;
-      const angleStr  = minAng === maxAng ? `${minAng}°` : `${minAng}°–${maxAng}°`;
-      return `<div class="ml-sample-session">
-        <span class="ml-sample-session-info">${time} — ${ss.length} sample${ss.length !== 1 ? 's' : ''} — ${angleStr}</span>
-        <button class="ml-sample-delete-btn" onclick="mlDeleteSession(${deleteArg})">Delete</button>
-      </div>`;
-    }).join('');
-
-    return `<div class="ml-samples-date-group">
-      <button class="ml-samples-date-hdr" onclick="this.nextElementSibling.style.display=this.nextElementSibling.style.display==='none'?'':'none';this.querySelector('.ml-samples-date-chevron').textContent=this.nextElementSibling.style.display===''?'▾':'▸'">
-        <span>${date} <span class="ml-samples-date-count">(${dateTotal})</span></span>
-        <span class="ml-samples-date-chevron">▸</span>
-      </button>
-      <div id="${bodyId}" class="ml-samples-date-body" style="display:none">${rows}</div>
-    </div>`;
-  }).join('');
-}
-
-// ── mlDeleteSession ────────────────────────────────────────────────────────
-async function mlDeleteSession(recordingId, fallbackRecordedAt, btn) {
-  const select = document.getElementById('mlJointSelect');
-  if (!select || !_mlSelectedHand || !_mlSamplesCache) return;
-
-  const joint = `${select.value}-${_mlSelectedHand}`;
-  if (btn) { btn.disabled = true; btn.textContent = 'Removing...'; }
-
-  try {
-    const { snap } = _mlSamplesCache;
-    const batch    = db.batch();
-
-    const filter = s => recordingId
-      ? s.recordingId !== recordingId
-      : s.recordedAt  !== fallbackRecordedAt;
-
-    for (const doc of snap.docs) {
-      const orig = doc.data().samples || [];
-      const kept = orig.filter(filter);
-      if (kept.length !== orig.length) batch.update(doc.ref, { samples: kept });
-    }
-    await batch.commit();
-
-    // Recalculate metadata from remaining samples
-    const remaining = snap.docs.flatMap(d => (d.data().samples || []).filter(filter));
-    const newMeta   = { joint, totalSamples: remaining.length };
-    for (const s of remaining) {
-      const bk = `histogram.b${Math.min(17, Math.floor(s.trueAngle / 10))}`;
-      newMeta[bk] = (newMeta[bk] || 0) + 1;
-      const lm     = s.landmarks;
-      const lmObjs = Array.isArray(lm[0])
-        ? lm.map(([x, y, z]) => ({ x, y, z }))
-        : Array.from({ length: lm.length / 3 }, (_, i) => ({ x: lm[i*3], y: lm[i*3+1], z: lm[i*3+2] }));
-      const orient = mlClassifyOrientation(lmObjs);
-      const gk     = `grid_${orient}_${mlAngleBucket(s.trueAngle)}`;
-      newMeta[gk]  = (newMeta[gk] || 0) + 1;
-    }
-    await db.collection('trainingMeta').doc(joint).set(newMeta);
-
-    // Update local cache and re-render
-    _mlSamplesCache = { joint, snap: { docs: snap.docs.map(d => ({ ref: d.ref, data: () => ({ ...d.data(), samples: (d.data().samples || []).filter(filter) }) })) } };
-    mlRenderSamples(remaining);
-    mlRefreshSampleCounts();
-  } catch (e) {
-    console.error('mlDeleteSession:', e);
-    if (btn) { btn.disabled = false; btn.textContent = 'Delete'; }
-  }
-}
-
-// ── mlTrainerBack ──────────────────────────────────────────────────────────
-function mlTrainerBack() {
-  if (_mlRecording) mlStopRecording();
-  if (_mlTrainerCamera) { _mlTrainerCamera.stop(); _mlTrainerCamera = null; }
-  _mlMpHands = null;
-  _mlCurrentLandmarks = null;
-  const video = document.getElementById('mlVideo');
-  if (video?.srcObject) {
-    video.srcObject.getTracks().forEach(t => t.stop());
-    video.srcObject = null;
-    video.classList.remove('ready');
-  }
-  Object.keys(_mlFilterStates).forEach(k => delete _mlFilterStates[k]);
-  showScreen('therapistScreen');
-}
-
-function updatePainBar(val) { siSelectPain(val); }
 
 // Pain is captured as a whole number 0-10 (D-1's four buckets stored only 0/2/5/8,
 // so "7-10" was one value and a 7 was indistinguishable from a 10).
@@ -9616,7 +7091,20 @@ function siInitPainGrid() {
     // continuous smear — the slider snaps to whole numbers anyway.
     ticks.innerHTML = Array.from({ length: PAIN_MAX + 1 }, () => '<i></i>').join('');
   }
+  siClearPain();
+}
+
+// Unanswered, which is not the same as 0. The slider has to sit somewhere, so the
+// chip and the faded thumb are what say that nothing has been chosen yet.
+function siClearPain() {
   siSelectPain(0);
+  document.getElementById('setInputPain').value = '';
+  document.getElementById('siPainNum').textContent = '';
+  document.getElementById('siPainWord').textContent = 'Not answered';
+  document.getElementById('siPainRange').setAttribute('aria-valuetext', 'Not answered');
+  document.getElementById('siPainButtons').classList.add('is-unset');
+  document.getElementById('siPainChip').classList.add('is-unset');
+  document.getElementById('siNoPainBtn').setAttribute('aria-pressed', 'false');
 }
 
 function siSelectPain(val) {
@@ -9640,6 +7128,11 @@ function siSelectPain(val) {
   if (chip) chip.classList.toggle('danger', v >= HIGH_PAIN);
   const slider = document.getElementById('siPainButtons');
   if (slider) slider.classList.toggle('danger', v >= HIGH_PAIN);
+  slider?.classList.remove('is-unset');
+  chip?.classList.remove('is-unset');
+  document.getElementById('siNoPainBtn')?.setAttribute('aria-pressed', String(v === 0));
+  const missing = document.getElementById('siPainMissing');
+  if (missing) missing.hidden = true;
 }
 
 // Redesign: reveal the free-text note when the "Type a note…" chip is tapped
@@ -9865,7 +7358,7 @@ function maybeStartTutorial() {
   const active = document.querySelector('.screen.active');
   const onMainScreen = currentRole === 'therapist'
     ? active?.id === 'therapistScreen'
-    : ['patientScreen', 'exercisesScreen', 'progressScreen'].includes(active?.id);
+    : ['patientScreen', 'progressScreen'].includes(active?.id);
   if (!onMainScreen) return;
   _tutAutoStartAttempted = true;
   setTimeout(() => {
@@ -9901,10 +7394,10 @@ Object.assign(window, {
   // i18n
   setLanguage, applyTranslations,
   // Auth
-  handleLogin, handleForgot, selectRole, togglePassword,
-  resendVerification, submitAuthActionReset, finishAuthAction,
+  handleLogin, handleForgot, selectRole,
+  copyPatientSummary, resendVerification, checkEmailVerified, submitAuthActionReset, finishAuthAction,
   submitSignup,
-  showSettingsScreen, showSettingsBack, saveSettings, settingsSavedGoHome, settingsSavedStay,
+  showSettingsScreen, showSettingsBack, saveSettings, settingsNameChanged, toggleChangePassword, changePassword,
   handleConnect, skipConnect, goToConnect,
   logout, requestLogout, closeLogoutModal, confirmLogout, resetInactivityTimer,
   _openConfirmModal, _closeConfirmModal, _doConfirm,
@@ -9913,34 +7406,24 @@ Object.assign(window, {
   // Navigation
   showScreen,
 
-  // Bottom sheet
-  showExerciseDetail, dismissExerciseDetail,
-
   // Patient flows
-  startScanSession, startSessionWithProtocol, startSessionByIndex, showPatientHome, showExercisesScreen,
-  showProgressScreen, openPatientMessaging, sendMessageFromPatient, toggleMsgSend, toggleExerciseList,
-  deleteMyAccount, disconnectFromTherapist, disconnectPatient,
+  startScanSession, startSessionWithProtocol, startSessionByIndex, showPatientHome,
+  showProgressScreen, openPatientMessaging, sendMessageFromPatient, toggleMsgSend,
+  deleteMyAccount, downloadMyData, disconnectFromTherapist, disconnectPatient,
 
-  // Camera session
-  flipCamera, advanceSet, skipRest, completeSessionEarly, dismissSummary, dismissSummaryToProgress,
+  dismissSummary, dismissSummaryToNext, dismissSummaryToProgress,
   openVideoModal, openSessionVideo, closeVideoModal, downloadSessionVideo,
 
   // Therapist panel
   openInviteModal, closeInviteModal, cancelConnectRequest, checkConnectApproval, stopWatchingConnectApproval, refreshPatientList,
   createPatientInvite, loadPatientInvites, copyInviteCode, revokePatientInvite,
-  toggleMessagePanel, closeMessagePanel, sendMessageFromTherapist, thMsgToggleSend, assignExercisesTo, cnFormat, saveClinicalNotes,
+  toggleMessagePanel, closeMessagePanel, sendMessageFromTherapist, thMsgToggleSend, cnFormat, saveClinicalNotes,
   openReviewDialog, closeReviewDialog, reviewMarkDone, reviewMarkAll,
 
-  // ML Trainer
-  startMLTrainer, mlTrainerBack, mlFlipCamera, mlOnJointChange, mlOnSlider, mlUseSuggested, mlToggleModels, mlToggleStats, mlToggleSamples, mlSaveNotes,
-  trainMLModel, mlStartRecording, mlStopRecording, mlUndoLastRecording, mlClearJoint, mlSetHand, mlDeleteSession,
-  openSidebar, closeSidebar,
   backToPatientList, filterPatients, toggleTpSection, showRealPatient,
-  deleteProtocol, editProtocol, cancelEditProtocol, assignProtocol,
+  deleteProtocol, editProtocol, assignProtocol,
   openAddProtocol, closeAddProtocol, apmSelectExercise, apmFilter, apmUseNewExercise, apmShowPicker, apmShowForm, apmStep, apmPickFrequency,
   showSavedModal, hideSavedModal, showNotice, confirmModal,
-  openBulkAssign, bulkAssignProtocol, bapToggleAll, bapFilterPatients, _bapUpdateSubmitBtn,
-  epAddCondition, epRemoveCondition, updateExerciseParamsUI,
 
   // Protocol Library
   openProtocolLibrary, closeProtocolLibrary, plFilter, plSelectExercise,
@@ -9956,13 +7439,10 @@ Object.assign(window, {
   // Manual camera session
   openManualCameraSession, manualCamExit, manualCamPickVideo, manualCamOnFileSelected, manualCamCancelSet, manualCamSaveSet, finishManualCamSession,
   manualCamLogWithoutVideo,
-  updatePainBar, siAdjustReps, siSelectPain, siToggleChip,
+  siAdjustReps, siSelectPain, siToggleChip,
 
   // Progress screen
   toggleProgDay, expandSessionHistory, showSetNotes, closeSetNotesModal,
-
-  // Session history
-  shLoadMore, toggleShExpand,
 
   // Onboarding tutorial
   tutorialNext, tutorialBack, skipTutorial, finishTutorial, replayTutorial,
