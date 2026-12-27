@@ -190,7 +190,6 @@ const I18N = {
     'home.goodMorning': 'Good morning',
     'home.todaysPlan': "Today's plan",
     'home.continueSession': 'Continue Session',
-    'home.startSession': 'Start Session',
     'home.thisWeek': 'Days exercised',
     'home.painIs': 'Pain last time',
     'home.connectTherapist': 'Connect to a therapist',
@@ -471,7 +470,6 @@ const I18N = {
     'home.goodMorning': 'Buenos días',
     'home.todaysPlan': 'Plan de hoy',
     'home.continueSession': 'Continuar sesión',
-    'home.startSession': 'Comenzar sesión',
     'home.thisWeek': 'Días con ejercicio',
     'home.painIs': 'El dolor está',
     'home.connectTherapist': 'Conéctate con un terapeuta',
@@ -763,12 +761,9 @@ let selectedRole = 'patient';
 let selectedProtocol = null;
 let _exercisesProtocols = [];
 let editingProtocolId = null;
-let editingPatientEmail = null;
 let _viewingPatientEmail = null;
 let _cn = null; // the open clinical notes editor: see loadClinicalNotes
-var activeSheetProtocol = null;
 let _protoPatientEmail = null;
-let _bulkAssignMode = false;
 let _nextExerciseIndex = -1;  // first exercise not finished today, -1 when there is none
 
 // ── Protocol Library state ──
@@ -840,14 +835,9 @@ let _manualCamTotalSets = 3;      // sets in THIS sitting (one round)
 let _manualCamSetsBefore = 0;     // sets already logged today before this sitting
 let _manualCamRoundDone = 0;      // how many of those belong to the round being finished now
 let _manualCamDayTarget  = 3;     // sets prescribed for the whole day
-let _manualCamExerciseIndex = 0;  // current exercise index (0-indexed)
-let _manualCamTotalExercises = 1; // total exercises in session
 let _manualCamStream    = null;  // getUserMedia stream
 let _manualCamRecorder  = null;  // MediaRecorder for manual camera
-let _manualCamChunks    = [];    // recorded chunks for current set
-let _manualCamVideoUrl  = null;   // uploaded video URL for current set
 let _manualCamCurrentBlob = null; // video blob from current set
-let _manualCamTimerInterval = null; // recording timer interval
 let _manualCamNoVideo = false;    // true when camera unavailable / user opted to log without video
 
 // ── Video upload → Firebase Storage (resumable; returns {url, storagePath}) ──
@@ -1445,7 +1435,6 @@ window.addEventListener('popstate', (e) => {
 });
 
 function showScreen(screenId) {
-  closeSidebar();
   closeMessagePanel();
   // Record the screen in browser history unless we're *responding* to Back.
   if (!_navFromPopstate) {
@@ -1538,20 +1527,6 @@ function escJsAttr(str) {
 /* ══════════════════════════════════════════════════════════════════════════
    SECTION 3: LOGIN / SIGNUP / FORGOT
    ══════════════════════════════════════════════════════════════════════════ */
-
-// ── Password visibility toggle (login / signup / reset fields) ──────────────
-function togglePassword(inputId, btn) {
-  const input = document.getElementById(inputId);
-  if (!input || !btn) return;
-  const show = input.type === 'password';
-  input.type = show ? 'text' : 'password';
-  const key = show ? 'auth.hidePassword' : 'auth.showPassword';
-  btn.setAttribute('data-i18n-aria', key);
-  btn.setAttribute('aria-label', t(key));
-  btn.setAttribute('aria-pressed', show ? 'true' : 'false');
-  btn.classList.toggle('pw-visible', show);
-  input.focus({ preventScroll: true });
-}
 
 async function handleLogin() {
   hideError('loginError');
@@ -2672,8 +2647,6 @@ async function updatePatientHomeScreen() {
 }
 
 async function startSessionByIndex(i) {
-  _manualCamExerciseIndex = i;
-  _manualCamTotalExercises = _exercisesProtocols.length;
   await startSessionWithProtocol(_exercisesProtocols[i]);
 }
 
@@ -2762,7 +2735,6 @@ async function openManualCameraSession(protocol) {
   _manualCamSetsBefore = _alreadyDone;
   _manualCamDayTarget  = dailySetTarget(protocol);
   _manualCamCurrentSet = 1;
-  _manualCamVideoUrl = null;
   _manualCamNoVideo = false;
   _manualCamCurrentBlob = null;
 
@@ -3755,7 +3727,6 @@ async function editProtocol(patientEmail, protocolId) {
   if (!p) return;
 
   editingProtocolId = protocolId;
-  editingPatientEmail = patientEmail;
   _protoPatientEmail = patientEmail;
 
   const modal = document.getElementById('addProtocolModal');
@@ -3807,10 +3778,6 @@ async function editProtocol(patientEmail, protocolId) {
     // Nothing saved on the item — offer the saved demo for this exercise.
     _demoApplyLibraryFor(p.exerciseType);
   }
-}
-
-function cancelEditProtocol() {
-  closeAddProtocol();
 }
 
 async function loadTrackedJoints(patientEmail) {
@@ -4635,7 +4602,6 @@ async function assignProtocol() {
       });
       await db.collection('protocols').doc(patientEmail).set({ items: updated });
       editingProtocolId = null;
-      editingPatientEmail = null;
     } else {
       // Add mode — append a new protocol item
       const newItem = {
@@ -4923,18 +4889,6 @@ async function reviewMarkAll() {
   closeReviewDialog();
 }
 
-function openSidebar() {
-  document.getElementById('therapistSidebar').classList.add('open');
-  document.getElementById('sidebarBackdrop').classList.add('open');
-  document.querySelector('.tp-hamburger')?.setAttribute('aria-expanded', 'true');
-}
-
-function closeSidebar() {
-  document.getElementById('therapistSidebar')?.classList.remove('open');
-  document.getElementById('sidebarBackdrop')?.classList.remove('open');
-  document.querySelector('.tp-hamburger')?.setAttribute('aria-expanded', 'false');
-}
-
 // Sessions are fetched once, when the list is built — nothing re-queries them, so
 // a session a patient finishes afterwards never shows up until a full page reload.
 // This re-runs the load in place.
@@ -5111,7 +5065,6 @@ function buildPatientRow(r) {
   btn.onclick = () => {
     document.querySelectorAll('.patient-row').forEach(x => x.classList.remove('patient-row--active'));
     btn.classList.add('patient-row--active');
-    closeSidebar();
     showRealPatient(patient);
   };
   return btn;
@@ -5269,37 +5222,11 @@ async function showRealPatient(patient) {
   const safeEmail = escJsAttr(patient.email);
   const safeName = escJsAttr(patient.name);
 
-  // Prior week for deltas
-  const fourteenAgo = new Date(Date.now() - 14 * 86400000);
-  const priorW = sessions.filter(s => { const d = new Date(s.date); return d > fourteenAgo && d <= sevenDaysAgo; });
-  const priorAdhResultT = calcCompliance(sessions, protocols, 1, { nameFn: exName });
-  const priorAdhT = priorAdhResultT.overall;
-  const adhDeltaT = adherence - priorAdhT;
-  const _priorPainNumT = avgPainOf(priorW);
-  const priorPainT = _priorPainNumT === null ? null : _priorPainNumT.toFixed(1);
-  const painDeltaT = (avgPain7d !== '-' && priorPainT !== null) ? (parseFloat(avgPain7d) - parseFloat(priorPainT)).toFixed(1) : null;
-
   // Day-one grace: a brand-new plan isn't scoreable yet — show neutral, not a red 0%.
   const adhJustStarted = adhResultT.justStarted;
   const adhColor = adhJustStarted
     ? '#64748B'
     : (adherence >= 80 ? '#059669' : adherence >= 50 ? '#D97706' : '#DC2626');
-  const adhDeltaHtml = (!adhJustStarted && adhDeltaT !== 0) ? `<span class="pd-vital-delta" style="color:${adhDeltaT > 0 ? '#059669' : '#64748B'}">${adhDeltaT > 0 ? '+' : ''}${adhDeltaT}% vs last week</span>` : '';
-  const adhBreakdownHtml = adhResultT.exercises.length > 0
-    ? '<div class="pd-adh-breakdown">' + adhResultT.exercises.map(function(e) {
-        // expected === 0 means nothing was due yet (day-one grace). Rendering the
-        // raw fraction here prints "1/0" for a patient who trained ahead of pace;
-        // the per-exercise table already shows "Not due yet" for the same state.
-        const detail = e.justStarted
-          ? 'Just started'
-          : e.expected === 0
-            ? 'Not due yet'
-            : (e.actual + '/' + e.expected + (e.missed > 0 ? ' (' + e.missed + ' missed)' : ''));
-        return '<div class="pd-adh-row"><span class="pd-adh-name">' + escapeHtml(e.name) + '</span><span class="pd-adh-detail">' + detail + '</span></div>';
-      }).join('') + '</div>'
-    : '';
-  const painDeltaHtml = painDeltaT !== null && parseFloat(painDeltaT) !== 0 ? `<span class="pd-vital-delta" style="color:${parseFloat(painDeltaT) < 0 ? '#059669' : '#64748B'}">${parseFloat(painDeltaT) > 0 ? '+' : ''}${painDeltaT} vs last week</span>` : '';
-
   // Protocol rows
   const protocolRowsHtml = protocols.length === 0
     ? '<li class="pd-protocol-row"><div class="pd-protocol-meta"><div class="pd-protocol-name" style="color:var(--th-muted)">No exercises assigned yet.</div></div></li>'
@@ -5471,13 +5398,6 @@ async function copyPatientSummary() {
 function selectPatient(email) {
   const row = document.querySelector(`.patient-row[data-patient-email="${CSS.escape(email)}"]`);
   if (row) row.click();
-}
-
-function assignExercisesTo(email) {
-  // Find patient name from the sidebar row and open add-protocol modal
-  const row = document.querySelector(`.patient-row[data-patient-email="${CSS.escape(email)}"]`);
-  const name = row?.querySelector('.patient-row-name')?.textContent || email;
-  openAddProtocol(email, name);
 }
 
 
@@ -5657,21 +5577,6 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') saveClinicalNotes();
 });
 
-function toggleShExpand(id) {
-  document.getElementById(id)?.classList.toggle('sh-expanded');
-}
-
-const SH_PAGE_SIZE = 15;
-let shVisibleCount = SH_PAGE_SIZE;
-
-function shLoadMore() {
-  shVisibleCount += SH_PAGE_SIZE;
-  const body = document.querySelector('#tps-history .tp-colsec-body');
-  if (body && window._lastHistorySessions) {
-    body.innerHTML = buildSessionHistory(window._lastHistorySessions, window._lastHistoryPatientName);
-  }
-}
-
 function buildSessionHistory(sessions, patientName) {
   window._lastHistorySessions   = sessions;
   window._lastHistoryPatientName = patientName || '';
@@ -5839,7 +5744,6 @@ function buildProtocolList(patientEmail, protocols) {
 async function openAddProtocol(patientEmail, patientName) {
   _protoPatientEmail = patientEmail;
   editingProtocolId = null;
-  editingPatientEmail = null;
   await _apmLoadCustomExercises();
   const modal = document.getElementById('addProtocolModal');
   if (!modal) return;
@@ -5876,197 +5780,9 @@ function closeAddProtocol() {
   if (modal) modal.style.display = 'none';
   document.body.style.overflow = '';
   editingProtocolId = null;
-  editingPatientEmail = null;
   _protoPatientEmail = null;
-  if (_bulkAssignMode) {
-    _bulkAssignMode = false;
-    const patSection = document.getElementById('bapPatientSection');
-    if (patSection) patSection.style.display = 'none';
-  }
   _demoCleanup();
   _demoSetState('initial');
-}
-
-async function openBulkAssign() {
-  _bulkAssignMode = true;
-  _protoPatientEmail = null;
-  editingProtocolId = null;
-  editingPatientEmail = null;
-  await _apmLoadCustomExercises();
-  const modal = document.getElementById('addProtocolModal');
-  if (!modal) return;
-  document.getElementById('apmPatientName').textContent = 'For several patients';
-  _apmResetFooter('Assign to Selected', bulkAssignProtocol);
-  const repsEl  = document.getElementById('protocolReps');
-  const setsEl  = document.getElementById('protocolSets');
-  const notesEl = document.getElementById('protocolNotes');
-  const typeEl  = document.getElementById('exerciseType');
-  if (repsEl)  repsEl.value  = 10;
-  if (setsEl)  setsEl.value  = 3;
-  setFrequencyValue('protocolPerWeek', 'protocolPerDay', null);
-  if (notesEl) notesEl.value = '';
-  if (typeEl)  typeEl.value  = '';
-  document.getElementById('apmExName').value = '';
-  const searchEl = document.getElementById('apmSearch');
-  if (searchEl) searchEl.value = '';
-  const patSection = document.getElementById('bapPatientSection');
-  if (patSection) patSection.style.display = 'block';
-  await _bapLoadPatients();
-  _bapUpdateSubmitBtn();
-  modal.style.display = 'flex';
-  document.body.style.overflow = 'hidden';
-  _apmRenderLibrary('');
-  updateExerciseParamsUI(null, null);
-  _demoMount('apmDemoCol', 'apm');
-  _demoBlob = null;
-  _demoExistingVideoUrl = null;
-  _demoFromLibrary = false;
-  _demoSaveToLibraryDefault = true;
-  _demoSetState('initial');
-  apmShowPicker();
-}
-
-async function _bapLoadPatients() {
-  const listEl = document.getElementById('bapPatientsList');
-  if (!listEl) return;
-  const selectAll = document.getElementById('bapSelectAll');
-  if (selectAll) selectAll.checked = false;
-  const patients = await getConnectedPatients(currentUser.email);
-  if (!patients.length) {
-    listEl.innerHTML = '<div class="bap-no-patients">No connected patients</div>';
-    return;
-  }
-  listEl.innerHTML = patients.map(p => `
-    <label class="bap-patient-row">
-      <input type="checkbox" class="bap-patient-cb" value="${escapeHtml(p.email)}" onchange="_bapUpdateSubmitBtn()">
-      <span class="bap-patient-name">${escapeHtml(p.name)}</span>
-    </label>
-  `).join('');
-}
-
-function bapToggleAll(checked) {
-  document.querySelectorAll('.bap-patient-cb').forEach(cb => { cb.checked = checked; });
-  _bapUpdateSubmitBtn();
-}
-
-function bapFilterPatients(query) {
-  const q = query.toLowerCase().trim();
-  document.querySelectorAll('.bap-patient-row').forEach(row => {
-    const name = row.querySelector('.bap-patient-name')?.textContent.toLowerCase() || '';
-    row.style.display = !q || name.includes(q) ? '' : 'none';
-  });
-}
-
-function _bapUpdateSubmitBtn() {
-  const count = document.querySelectorAll('.bap-patient-cb:checked').length;
-  const btn = document.getElementById('apmSubmitBtn');
-  if (!btn) return;
-  btn.textContent = count > 0 ? `Assign to ${count} patient${count !== 1 ? 's' : ''}` : 'Assign to Selected';
-}
-
-async function bulkAssignProtocol() {
-  const selected = Array.from(document.querySelectorAll('.bap-patient-cb:checked')).map(cb => cb.value);
-  if (!selected.length) { showNotice('Select at least one patient.'); return; }
-  const exerciseType = document.getElementById('exerciseType').value;
-  if (!exerciseType) { showNotice('Please select an exercise.'); return; }
-  const defaults = EXERCISE_DEFAULTS[exerciseType];
-  let exerciseParams = null;
-  if (ANGLE_TRACKING_ENABLED) {
-    if (defaults && defaults.metric === 'angle') {
-      const conditionRows = document.querySelectorAll('#epConditionsList .ep-condition-row');
-      if (conditionRows.length === 0) { showNotice('Please add at least one joint condition.'); return; }
-      const conditions = Array.from(conditionRows).map(row => ({
-        finger:   row.querySelector('.ep-finger-select').value,
-        joint:    row.querySelector('.ep-joint-select').value,
-        flexAt:   parseFloat(row.querySelector('.ep-flex-at').value),
-        extendAt: parseFloat(row.querySelector('.ep-extend-at').value),
-      }));
-      const requireAllEl = document.getElementById('epRequireAll');
-      exerciseParams = { metric: 'angle', conditions, requireAll: requireAllEl ? requireAllEl.checked : conditions.length > 1 };
-    } else if (defaults && (defaults.metric === 'distance' || defaults.metric === 'abduction')) {
-      exerciseParams = { ...defaults };
-    }
-  }
-  const reps = parseInt(document.getElementById('protocolReps').value);
-  const sets = parseInt(document.getElementById('protocolSets').value);
-  if (isNaN(reps) || reps < 1) { showNotice('Please enter a valid rep count.'); return; }
-  if (isNaN(sets) || sets < 1) { showNotice('Please enter a valid set count.'); return; }
-  const freq  = readFrequencyValue('protocolPerWeek', 'protocolPerDay');
-  const notes = document.getElementById('protocolNotes').value.trim();
-  const submitBtn = document.getElementById('apmSubmitBtn');
-  const origSubmitText = submitBtn ? submitBtn.textContent : null;
-  if (submitBtn) submitBtn.disabled = true;
-
-  try {
-    // Upload demo once, reuse URL across all patients. An auto-filled saved demo
-    // needs no upload at all — its URL is already there.
-    let demoVideoUrl = _demoExistingVideoUrl || null;
-    let demoFromLibrary = _demoFromLibrary;
-    let demoStoragePath = null;
-    const saveDemoToLibrary = !!document.getElementById('apmDemoSaveToLibrary')?.checked;
-    if (_demoBlob) {
-      if (submitBtn) submitBtn.textContent = 'Uploading demo...';
-      {
-        const up = await uploadVideoToStorage(_demoBlob, `demos/${currentUser.email}/${Date.now()}.webm`);
-        demoVideoUrl = up ? up.url : null;
-        demoStoragePath = up ? up.storagePath : null;
-      }
-      demoFromLibrary = !!demoVideoUrl && saveDemoToLibrary;
-      if (submitBtn) submitBtn.textContent = 'Assigning...';
-    }
-
-    let successCount = 0;
-    const failedEmails = [];
-    const now = Date.now();
-    for (const patientEmail of selected) {
-      try {
-        const existing = await getProtocols(patientEmail);
-        const newItem = {
-          id:           (now + successCount).toString(),
-          exerciseType,
-          reps,
-          sets,
-          ...freq,
-          notes,
-          assignedBy:   currentUser.name,
-          assignedAt:   new Date().toISOString()
-        };
-        if (demoVideoUrl) newItem.demoVideoUrl = demoVideoUrl;
-        if (demoVideoUrl && demoFromLibrary) newItem.demoFromLibrary = true;
-        if (exerciseParams) newItem.exerciseParams = exerciseParams;
-        await db.collection('protocols').doc(patientEmail).set({ items: [...existing, newItem] });
-        writeAuditLog('protocol_created', patientEmail);
-        successCount++;
-      } catch (e) {
-        // F-012: record which patients failed instead of silently skipping
-        failedEmails.push(patientEmail);
-      }
-    }
-    // Publish the saved demo and push it to anyone already on it who wasn't in
-    // this batch (the batch already got the new URL written above).
-    if (_demoBlob && demoVideoUrl && demoFromLibrary) {
-      if (submitBtn) submitBtn.textContent = 'Updating saved demo...';
-      try {
-        await _saveLibraryDemo(exerciseType, demoVideoUrl, demoStoragePath);
-        await _fanOutLibraryDemo(exerciseType, demoVideoUrl, selected);
-      } catch (e) {
-        console.warn('[Motus] saved demo update failed', e);
-      }
-    }
-
-    // F-012: report failed patients alongside the success count
-    if (failedEmails.length > 0) {
-      showNotice(t('th.bulkAssignFailed', { emails: failedEmails.join(', ') }) + '\n\n' + t('th.bulkAssignPartial', { ok: successCount, total: selected.length }));
-    } else {
-      showNotice(t('th.bulkAssignSuccess', { count: successCount }), 'success');
-    }
-  } catch (err) {
-    console.error('[Motus] bulkAssignProtocol failed', err);
-    showNotice(t('th.bulkAssignError'));
-  } finally {
-    if (submitBtn) { submitBtn.disabled = false; if (origSubmitText) submitBtn.textContent = origSubmitText; }
-    closeAddProtocol();
-  }
 }
 
 function _apmRenderLibrary(query) {
@@ -7745,129 +7461,6 @@ function groupSessionsByDay(sessions) {
   return grouped;
 }
 
-function buildProgressByDay(sessions) {
-  const byDay = groupSessionsByDay(sessions);
-  const days = Object.keys(byDay).sort((a, b) => new Date(b) - new Date(a));
-  
-  if (days.length === 0) return '';
-  
-  // Same cap as the therapist panel: a long history buried everything below it.
-  const HISTORY_VISIBLE_DAYS = 5;
-  let html = '<div class="prog-days-list">';
-  
-  days.forEach((day, dayIdx) => {
-    if (dayIdx === HISTORY_VISIBLE_DAYS) {
-      const hiddenCount = days.length - HISTORY_VISIBLE_DAYS;
-      html += `<button type="button" class="sh-more-btn" onclick="expandSessionHistory(this)">Show ${hiddenCount} earlier day${hiddenCount === 1 ? '' : 's'}</button><div class="sh-hidden-days" hidden>`;
-    }
-    const daySessions = byDay[day];
-    const dayDate = dayKeyToDate(day);
-    const dayLabel = dayDate.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
-    const todayStr = localDayKey(new Date());
-    const isToday = day === todayStr;
-    
-    const exercisesMap = {};
-    daySessions.forEach(s => {
-      const exType = s.exerciseType || 'General';
-      if (!exercisesMap[exType]) exercisesMap[exType] = [];
-      exercisesMap[exType].push(s);
-    });
-
-    const exCount = Object.keys(exercisesMap).length;
-    const totalSets = daySessions.length;
-    const totalReps = daySessions.reduce((sum, s) => sum + (s.reps || 0), 0);
-    // Average only the sets that actually recorded pain — dividing by totalSets
-    // would count "no pain data" as a zero and understate the day.
-    const _dayPain = avgPainOf(daySessions);
-    const avgPain = _dayPain === null ? '—' : _dayPain.toFixed(1);
-    const dateTimes = daySessions.map(s => {
-      if (s.timestamp && s.timestamp.toDate) return s.timestamp.toDate().getTime();
-      if (s.timestamp) return new Date(s.timestamp).getTime();
-      if (s.date) return new Date(s.date).getTime();
-      return NaN;
-    }).filter(t => !isNaN(t));
-    const earliest = dateTimes.length > 0 ? new Date(Math.min(...dateTimes)) : null;
-    const timeLabel = earliest ? earliest.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : '';
-
-    html += `<div class="prog-day-card" data-date="${day}">
-      <div class="prog-day-header" onclick="toggleProgDay(this.parentElement)">
-        <div class="prog-day-title-row">
-          <span class="prog-day-expand-icon">▾</span>
-          <span class="prog-day-title">${isToday ? 'Today' : dayLabel} <span style="font-weight:400;color:#94A3B8;font-size:0.85em;margin-left:4px">${timeLabel}</span></span>
-          <span class="prog-day-badge">${exCount} exercise${exCount !== 1 ? 's' : ''}, ${totalSets} set${totalSets !== 1 ? 's' : ''}</span>
-        </div>
-        <div class="prog-day-summary">
-          <span class="prog-day-stat">${totalReps} reps</span>
-          <span class="prog-day-stat">Avg pain: ${avgPain}</span>
-        </div>
-      </div>
-      <div class="prog-day-body">`;
-    
-    Object.keys(exercisesMap).forEach(exType => {
-      const exSessions = exercisesMap[exType];
-      const exLabel = exName(exType);
-      
-      html += `<div class="prog-exercise-block">
-        <div class="prog-exercise-header">${escapeHtml(exLabel)}</div>
-        <div class="prog-sets-list">
-          <div class="prog-sets-header">
-            <span class="prog-hdr-label"></span>
-            <span class="prog-hdr-video">Video</span>
-            <span class="prog-hdr-reps">Reps</span>
-            <span class="prog-hdr-pain">Pain</span>
-            <span class="prog-hdr-notes"></span>
-          </div>`;
-      
-      exSessions.forEach((s, idx) => {
-        const setNum = idx + 1;
-        const hasVideo = !!(s.videoStoragePath || s.videoUrl);
-
-        let videoBtn = '<span class="prog-set-empty">—</span>';
-        if (hasVideo) {
-          const safeDate = escJsAttr(s.parentDate || '');
-          const patientName = escJsAttr(currentUser?.name || currentUser?.email || '');
-          const onClick = s.videoStoragePath
-            ? `openSessionVideo('${escJsAttr(s.videoStoragePath)}', '${safeDate}', '${patientName}')`
-            : `openVideoModal('${escJsAttr(s.videoUrl || '')}', '${safeDate}', '${patientName}')`;
-          videoBtn = `<button class="prog-set-video-btn" onclick="${onClick}" title="Watch Set ${setNum}">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="5,3 19,12 5,21"/></svg>
-          </button>`;
-        }
-        
-        const notesIdx = s.notes && s.notes.trim()
-          ? (window._setNotesData.push(s.notes) - 1)
-          : -1;
-        const notesBtn = notesIdx >= 0
-          ? `<button class="prog-set-notes-btn" onclick="event.stopPropagation(); showSetNotes(${notesIdx})">
-              Comments
-            </button>`
-          : '<span class="prog-set-empty">—</span>';
-
-        
-        html += `<div class="prog-set-row">
-          <div class="prog-set-info">
-            <span class="prog-set-label">Set ${setNum}</span>
-          </div>
-          <div class="prog-set-data">
-            ${videoBtn}
-            <span class="prog-set-reps">${s.reps || 0} reps</span>
-            <span class="prog-set-pain">${sessionPainValue(s) === null ? '—' : sessionPainValue(s) + '/10'}</span>
-            ${notesBtn}
-          </div>
-        </div>`;
-      });
-      
-      html += `</div></div>`;
-    });
-
-    html += `</div></div>`;
-  });
-  
-  if (days.length > HISTORY_VISIBLE_DAYS) html += '</div>';
-  html += '</div>';
-  return html;
-}
-
 function toggleProgDay(card) {
   card.classList.toggle('expanded');
 }
@@ -8059,14 +7652,6 @@ function timeAgo(isoStr) {
 }
 
 // ── Core helpers ──────────────────────────────────────────────────────────────
-
-async function getThread(a, b) {
-  const snap = await db.collection('messages')
-    .where('participants', 'array-contains', a)
-    .orderBy('timestamp', 'asc').get();
-  return snap.docs.map(d => ({ id: d.id, ...d.data() }))
-    .filter(m => (m.from === a && m.to === b) || (m.from === b && m.to === a));
-}
 
 async function sendMessage(from, to, text) {
   if (!text.trim()) return;
@@ -8452,19 +8037,6 @@ async function sendMessageFromTherapist() {
   }
 }
 
-function showSidebarTooltip(anchor, text) {
-  const existing = document.querySelector('.th-sidebar-tooltip');
-  if (existing) existing.remove();
-  const tip = document.createElement('div');
-  tip.className = 'th-sidebar-tooltip';
-  tip.textContent = text;
-  document.body.appendChild(tip);
-  const r = anchor.getBoundingClientRect();
-  tip.style.top = (r.top + r.height / 2 - tip.offsetHeight / 2) + 'px';
-  tip.style.left = (r.right + 8) + 'px';
-  setTimeout(() => tip.remove(), 2000);
-}
-
 /* ── Invite modal ──────────────────────────────────────────────────────────
    Replaced a collapsible drawer pinned above the caseload. Inviting is
    occasional and deliberate; a permanently expanded panel competing with the
@@ -8488,41 +8060,6 @@ function closeInviteModal() {
 /* ══════════════════════════════════════════════════════════════════════════
    BOTTOM SHEET — Exercise detail
    ══════════════════════════════════════════════════════════════════════════ */
-
-function showExerciseDetail(protocol) {
-  activeSheetProtocol = protocol;
-  document.getElementById('sheetExName').textContent = protocol.exerciseName || protocol.label || 'Exercise';
-  var sets = protocol.sets || 3;
-  var reps = protocol.reps || 10;
-  var rest = protocol.restSeconds || 30;
-  document.getElementById('sheetExRx').textContent = sets + ' sets \u00d7 ' + reps + ' reps \u00b7 ' + rest + 's rest';
-  var notesEl = document.getElementById('sheetExNotes');
-  if (protocol.notes) {
-    notesEl.textContent = protocol.notes;
-    notesEl.style.display = 'block';
-  } else {
-    notesEl.style.display = 'none';
-  }
-  document.getElementById('sheetBeginBtn').onclick = function() {
-    dismissExerciseDetail();
-    startSessionWithProtocol(activeSheetProtocol);
-  };
-  document.getElementById('sheetBackdrop').style.display = 'block';
-  var sheet = document.getElementById('exerciseSheet');
-  sheet.classList.remove('dismissing');
-  sheet.style.display = 'block';
-}
-
-function dismissExerciseDetail() {
-  var sheet = document.getElementById('exerciseSheet');
-  sheet.classList.add('dismissing');
-  setTimeout(function() {
-    sheet.style.display = 'none';
-    sheet.classList.remove('dismissing');
-    document.getElementById('sheetBackdrop').style.display = 'none';
-  }, 200);
-  activeSheetProtocol = null;
-}
 
 /* ══════════════════════════════════════════════════════════════════════════
    SECTION 17: ML ANGLE TRAINER
@@ -9602,8 +9139,6 @@ function mlTrainerBack() {
   showScreen('therapistScreen');
 }
 
-function updatePainBar(val) { siSelectPain(val); }
-
 // Pain is captured as a whole number 0-10 (D-1's four buckets stored only 0/2/5/8,
 // so "7-10" was one value and a 7 was indistinguishable from a 10).
 const PAIN_MAX = 10;
@@ -9957,7 +9492,7 @@ Object.assign(window, {
   // i18n
   setLanguage, applyTranslations,
   // Auth
-  handleLogin, handleForgot, selectRole, togglePassword,
+  handleLogin, handleForgot, selectRole,
   copyPatientSummary, resendVerification, checkEmailVerified, submitAuthActionReset, finishAuthAction,
   submitSignup,
   showSettingsScreen, showSettingsBack, saveSettings, settingsNameChanged, toggleChangePassword, changePassword,
@@ -9970,7 +9505,6 @@ Object.assign(window, {
   showScreen,
 
   // Bottom sheet
-  showExerciseDetail, dismissExerciseDetail,
 
   // Patient flows
   startScanSession, startSessionWithProtocol, startSessionByIndex, showPatientHome,
@@ -9984,18 +9518,16 @@ Object.assign(window, {
   // Therapist panel
   openInviteModal, closeInviteModal, cancelConnectRequest, checkConnectApproval, stopWatchingConnectApproval, refreshPatientList,
   createPatientInvite, loadPatientInvites, copyInviteCode, revokePatientInvite,
-  toggleMessagePanel, closeMessagePanel, sendMessageFromTherapist, thMsgToggleSend, assignExercisesTo, cnFormat, saveClinicalNotes,
+  toggleMessagePanel, closeMessagePanel, sendMessageFromTherapist, thMsgToggleSend, cnFormat, saveClinicalNotes,
   openReviewDialog, closeReviewDialog, reviewMarkDone, reviewMarkAll,
 
   // ML Trainer
   startMLTrainer, mlTrainerBack, mlFlipCamera, mlOnJointChange, mlOnSlider, mlUseSuggested, mlToggleModels, mlToggleStats, mlToggleSamples, mlSaveNotes,
   trainMLModel, mlStartRecording, mlStopRecording, mlUndoLastRecording, mlClearJoint, mlSetHand, mlDeleteSession,
-  openSidebar, closeSidebar,
   backToPatientList, filterPatients, toggleTpSection, showRealPatient,
-  deleteProtocol, editProtocol, cancelEditProtocol, assignProtocol,
+  deleteProtocol, editProtocol, assignProtocol,
   openAddProtocol, closeAddProtocol, apmSelectExercise, apmFilter, apmUseNewExercise, apmShowPicker, apmShowForm, apmStep, apmPickFrequency,
   showSavedModal, hideSavedModal, showNotice, confirmModal,
-  openBulkAssign, bulkAssignProtocol, bapToggleAll, bapFilterPatients, _bapUpdateSubmitBtn,
   epAddCondition, epRemoveCondition, updateExerciseParamsUI,
 
   // Protocol Library
@@ -10012,13 +9544,12 @@ Object.assign(window, {
   // Manual camera session
   openManualCameraSession, manualCamExit, manualCamPickVideo, manualCamOnFileSelected, manualCamCancelSet, manualCamSaveSet, finishManualCamSession,
   manualCamLogWithoutVideo,
-  updatePainBar, siAdjustReps, siSelectPain, siToggleChip,
+  siAdjustReps, siSelectPain, siToggleChip,
 
   // Progress screen
   toggleProgDay, expandSessionHistory, showSetNotes, closeSetNotesModal,
 
   // Session history
-  shLoadMore, toggleShExpand,
 
   // Onboarding tutorial
   tutorialNext, tutorialBack, skipTutorial, finishTutorial, replayTutorial,
