@@ -7564,6 +7564,7 @@ a.settings-account-btn { display: block; box-sizing: border-box; text-decoration
 .patient-detail .pd-protocol-params { font-size: calc(13px * var(--font-scale)); color: var(--rd-text2); }
 .patient-detail .pd-protocol-meta { flex: 1; min-width: 0; }
 .patient-detail .pd-protocol-dose { font-size: calc(14px * var(--font-scale)); font-weight: 700; color: var(--rd-text2); white-space: nowrap; }
+.patient-detail .pd-protocol-often { display: block; font-size: calc(12px * var(--font-scale)); font-weight: 500; text-align: right; }
 .patient-detail .pd-protocol-actions { display: flex; gap: 6px; flex-shrink: 0; }
 .patient-detail .pd-row-btn { font-family: var(--rd-font); font-weight: 700; font-size: calc(13px * var(--font-scale)); padding: 6px 12px; border-radius: 8px; border: 1px solid var(--rd-card-border); background: #fff; color: var(--rd-ink); cursor: pointer; min-height: auto; }
 .patient-detail .pd-row-btn:hover { background: var(--rd-paper); }

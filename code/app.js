@@ -5306,6 +5306,7 @@ async function showRealPatient(patient) {
     : protocols.map(p => {
         const exLabel = exName(p.exerciseType, p.exerciseName);
         const dose = `${p.sets || 3} \xD7 ${p.reps || 10}`;
+        const often = getFrequencyLabel(p);
         const note = p.notes || '';
         const pid = escJsAttr(p.id || '');
         return `<li class="pd-protocol-row">
@@ -5313,7 +5314,7 @@ async function showRealPatient(patient) {
             <div class="pd-protocol-name">${escapeHtml(exLabel)}</div>
             ${note ? `<div class="pd-protocol-params">${escapeHtml(note)}</div>` : ''}
           </div>
-          <span class="pd-protocol-dose">${dose}</span>
+          <span class="pd-protocol-dose">${dose}<span class="pd-protocol-often">${often}</span></span>
           <div class="pd-protocol-actions">
             <button class="pd-row-btn" onclick="editProtocol('${safeEmail}','${pid}')" aria-label="Edit exercise">Edit</button>
             <button class="pd-row-btn pd-row-btn-danger" onclick="deleteProtocol('${safeEmail}','${pid}')" aria-label="Remove exercise">Remove</button>
@@ -5333,9 +5334,9 @@ async function showRealPatient(patient) {
         <div class="pd-header-meta">
           <h1 class="pd-name">${escapeHtml(patient.name)}</h1>
           <div class="pd-sub">
-            <span>${protocols.length > 0 ? (protocols[0].protocolName || protocols[0].exerciseName || 'Protocol') : 'No protocol'}</span>
+            <span>${protocols.length} exercise${protocols.length !== 1 ? 's' : ''}</span>
             <span class="pd-dot" aria-hidden="true">&middot;</span>
-            <span>${sessions.length} session${sessions.length !== 1 ? 's' : ''} (90d)</span>
+            <span>${sessions.length} session${sessions.length !== 1 ? 's' : ''} in 90 days</span>
           </div>
         </div>
         <div class="pd-header-actions">
