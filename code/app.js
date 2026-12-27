@@ -5327,6 +5327,7 @@ async function showRealPatient(patient) {
   const painData = chartSessions.map(s => sessionPainValue(s));
   const labels = buildChartLabels(chartSessions);
 
+  window._chartSummary = () => buildPatientSummary(patient, sessions, protocols);
   panel.innerHTML = `
     <div class="patient-detail">
       <header class="pd-header">
@@ -5341,6 +5342,7 @@ async function showRealPatient(patient) {
         </div>
         <div class="pd-header-actions">
           ${reviewBtnHtml}
+          <button class="tp-btn" onclick="copyPatientSummary()">Copy summary</button>
           <button class="tp-btn" id="pdMsgBtn" onclick="toggleMessagePanel('${safeEmail}','${escJsAttr(patient.name || '')}')">Message<span class="pd-btn-badge" id="pdMsgBadge" hidden></span></button>
         </div>
       </header>
@@ -5417,6 +5419,53 @@ async function showRealPatient(patient) {
 
   applyUnreadUI();
   updateExerciseParamsUI(null, null);
+}
+
+// A plain-text week for the therapist to paste into the clinic's own notes.
+function buildPatientSummary(patient, sessions, protocols) {
+  const day = d => new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  const from = new Date(Date.now() - 7 * 86400000);
+  const recent = sessions.filter(s => new Date(s.date) > from);
+  // One entry per set, so a single painful set is not hidden by the session's average.
+  const sets = recent.flatMap(s => (s.setData?.length ? s.setData : [s]).map(x => ({
+    name: exName(s.exerciseType), date: s.date, notes: (x.notes || '').trim(),
+    pain: x.pain === null || x.pain === undefined || x.pain === '' ? null : Number(x.pain),
+  })));
+  const rated = sets.filter(x => x.pain !== null);
+  const worst = rated.reduce((a, b) => (a && a.pain >= b.pain ? a : b), null);
+  const avg = avgPainOf(recent);
+  const days = new Set(recent.map(s => localDayKey(s.date))).size;
+  const last = sessions[sessions.length - 1];
+
+  const lines = [
+    `${patient.name}: home exercise, ${day(from)} to ${day(new Date())}`,
+    `Exercised on ${days} of the last 7 days. ${last ? `Last session ${day(last.date)}.` : 'No sessions yet.'}`,
+    avg === null ? 'No pain ratings in this period.'
+      : `Pain reported by patient (0 to 10): average ${avg.toFixed(1)}, highest ${worst.pain} (${worst.name}, ${day(worst.date)}).`,
+    '',
+    protocols.length ? 'Prescribed:' : 'No exercises prescribed.',
+    ...protocols.map(p => {
+      const done = recent.filter(s => s.exerciseType === p.exerciseType);
+      const pain = avgPainOf(done);
+      return `- ${exName(p.exerciseType, p.exerciseName)}, ${p.sets || 3} x ${p.reps || 10}, ${getFrequencyLabel(p).toLowerCase()}: `
+        + `${done.length} session${done.length === 1 ? '' : 's'} done${pain === null ? '' : `, average pain ${pain.toFixed(1)}`}`;
+    }),
+  ];
+  const comments = sets.filter(x => x.notes);
+  if (comments.length) {
+    lines.push('', 'Patient comments:', ...comments.map(x => `- ${day(x.date)}, ${x.name}: ${x.notes}`));
+  }
+  return lines.join('\n');
+}
+
+async function copyPatientSummary() {
+  try {
+    await navigator.clipboard.writeText(window._chartSummary());
+    showNotice('Summary of the last 7 days copied. Paste it into your notes.', 'success');
+  } catch (e) {
+    console.error('[Motus] copy summary failed:', e);
+    showNotice('Your browser did not allow copying.');
+  }
 }
 
 function selectPatient(email) {
@@ -9909,7 +9958,7 @@ Object.assign(window, {
   setLanguage, applyTranslations,
   // Auth
   handleLogin, handleForgot, selectRole, togglePassword,
-  resendVerification, checkEmailVerified, submitAuthActionReset, finishAuthAction,
+  copyPatientSummary, resendVerification, checkEmailVerified, submitAuthActionReset, finishAuthAction,
   submitSignup,
   showSettingsScreen, showSettingsBack, saveSettings, settingsNameChanged, toggleChangePassword, changePassword,
   handleConnect, skipConnect, goToConnect,
