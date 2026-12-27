@@ -1095,8 +1095,8 @@ function autoLogout() {
     return;
   }
   dismissTimeoutWarning();
-  auth.signOut();
   sessionStorage.clear();
+  logout();
 }
 
 ['click', 'keydown', 'touchstart', 'scroll'].forEach(ev =>
@@ -2215,9 +2215,29 @@ function logout() {
   if (mpCamera) { mpCamera.stop(); mpCamera = null; }
   if (restTimerInterval) { clearInterval(restTimerInterval); restTimerInterval = null; }
   sessionStorage.removeItem('motus_screen');
-  // Give unsaved clinical notes a moment to land; never let a dead connection block signing out.
-  Promise.race([saveClinicalNotes(), new Promise(r => setTimeout(r, 2000))]).then(() => auth.signOut());
-  // onAuthStateChanged resets currentUser/currentRole and shows loginScreen
+  signOutAndClearDevice();
+}
+
+// Firestore keeps a copy of everything it has read, health data included, in
+// this browser. Sign out, then delete that copy.
+async function signOutAndClearDevice() {
+  // Give unsaved work a moment to land; never let a dead connection block signing out.
+  const synced = await Promise.race([
+    saveClinicalNotes().then(() => db.waitForPendingWrites()).then(() => true, () => false),
+    new Promise(r => setTimeout(r, 2000, false)),
+  ]);
+  await auth.signOut();   // enterApp(null) resets the app and shows loginScreen
+  // Work that never reached the server exists only in that copy, so keep it.
+  // It uploads when the same person signs in here again.
+  if (!synced) return;
+  await db.terminate();
+  // Refused while Motus is open in another tab: the copy then stays until the
+  // next sign out from a single tab.
+  await db.clearPersistence().catch(e => console.warn('[Motus] local copy not cleared:', e.code));
+  // A terminated database can't be used again, so start fresh. Without a
+  // connection the page could not load, and nobody can sign in anyway: wait.
+  if (navigator.onLine) location.reload();
+  else window.addEventListener('online', () => location.reload(), { once: true });
 }
 
 function requestLogout() {
@@ -8145,9 +8165,8 @@ async function deleteMyAccount() {
       // every collection + Storage and deletes the auth user — far more complete than
       // a client batch, and it works without a recent re-login.
       await (await getFunctions()).httpsCallable('deleteMyAccount')();
-      try { await auth.signOut(); } catch (_) {}
       sessionStorage.clear();
-      showScreen('loginScreen');
+      await signOutAndClearDevice();
     } catch (e) {
       console.error('[Motus] Account deletion failed:', e);
       showNotice('Deletion failed. Please try again or contact support.');
