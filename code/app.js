@@ -1520,6 +1520,19 @@ function showScreen(screenId) {
     if (_msgThreadUnsub) { _msgThreadUnsub(); _msgThreadUnsub = null; }
   }
 
+  if (prevActive && prevActive.id === 'manualCamScreen' && screenId !== 'manualCamScreen') {
+    // Still set only when the patient left with the browser's Back button, which
+    // skips the exit that saves the session.
+    if (_manualCamProtocol) {
+      _manualCamProtocol = null;
+      _manualCamSetData = [];
+      manualCamCancelRest();
+      document.getElementById('setInputModal').style.display = 'none';
+      saveLeftoverSets();
+    }
+    releaseExerciseLock();
+  }
+
   // Stop session camera when leaving camera screen
   if (prevActive && prevActive.id === 'cameraScreen' && screenId !== 'cameraScreen') {
     if (mediaRecorder && mediaRecorder.state !== 'inactive') {
@@ -2188,6 +2201,7 @@ async function loginSuccess() {
 }
 
 async function routePatient() {
+  saveLeftoverSets();   // not awaited: offline, this would hold up the home screen
   const therapistEmail = await getConnectedTherapist().catch(() => null);
   if (therapistEmail) {
     setPatientNav(0);
@@ -2787,6 +2801,8 @@ function camSetLabelNum() {
 }
 
 async function openManualCameraSession(protocol) {
+  await saveLeftoverSets();
+  holdExerciseLock();
   logAnalyticsEvent('session_started', { sets_target: protocol.sets || 3 });
   _manualCamProtocol = protocol;
   _manualCamSetData = [];
@@ -2983,8 +2999,12 @@ async function manualCamSaveSet() {
   
   document.getElementById('setInputModal').style.display = 'none';
 
+  // Kept before the upload, which can take minutes: leaving now loses the video, not the set.
+  const set = { reps, pain, notes, videoStoragePath: null };
+  _manualCamSetData.push(set);
+  keepUnsavedSets();
+
   // Upload video to Storage; store only the path (viewing uses signed URLs).
-  let videoStoragePath = null;
   const blob = _manualCamCurrentBlob;
   _manualCamCurrentBlob = null;
 
@@ -3000,11 +3020,11 @@ async function manualCamSaveSet() {
       `sessions/${currentUser.email}/sets/${Date.now()}.${videoExt(blob)}`,
       pct => manualCamUploadingState(pct)
     );
-    if (up) videoStoragePath = up.storagePath;
+    if (!_manualCamSetData.includes(set)) return;   // the patient left during the upload
+    if (up) { set.videoStoragePath = up.storagePath; keepUnsavedSets(); }
     else showNotice('That video could not be uploaded, but your reps and pain were saved.');
   }
 
-  _manualCamSetData.push({ reps, pain, notes, videoStoragePath });
 
   if (_manualCamCurrentSet >= _manualCamTotalSets) {
     await finishManualCamSession();
@@ -3089,6 +3109,92 @@ function manualCamUploadingState(pct) {
   }
 }
 
+// ── Sets not yet saved as a session ──
+// A session is written once, when the exercise ends: the database rules do not
+// let a patient change it afterwards. Until then the finished sets are kept on
+// this phone, so closing the app, a dead battery or an automatic sign-out does
+// not lose them. The next sign-in saves whatever is left here.
+const UNSAVED_SETS_KEY = 'motus_unsaved_sets';
+
+function unsavedSetsNow() {
+  return {
+    // Chosen here so that sending the same sets twice writes one session, not two.
+    id: db.collection('sessions').doc().id,
+    patientEmail: currentUser.email,
+    therapistEmail: currentUser.therapistEmail || null,
+    exerciseType: _manualCamProtocol.exerciseType,
+    protocolId: _manualCamProtocol.id,
+    date: new Date().toISOString(),
+    setData: _manualCamSetData,
+  };
+}
+
+function keepUnsavedSets() {
+  try {
+    const kept = readUnsavedSets();
+    const now = unsavedSetsNow();
+    // Same sitting: keep its id. The first set of a new one starts a new record.
+    if (kept && now.setData.length > 1) now.id = kept.id;
+    localStorage.setItem(UNSAVED_SETS_KEY, JSON.stringify(now));
+  } catch (e) { console.warn('[Motus] could not keep unsaved sets:', e); }
+}
+
+function readUnsavedSets() {
+  try {
+    const kept = JSON.parse(localStorage.getItem(UNSAVED_SETS_KEY));
+    return kept && kept.patientEmail === currentUser?.email && kept.setData.length ? kept : null;
+  } catch (e) { return null; }
+}
+
+function clearUnsavedSets(id) {
+  if (!id || readUnsavedSets()?.id === id) localStorage.removeItem(UNSAVED_SETS_KEY);
+}
+
+// Resolves true once the server has the session, false if it is still waiting for
+// a connection (Firestore sends it later). Throws if the server refuses it.
+async function storeSession({ id, setData, ...rest }) {
+  const session = {
+    ...rest,
+    setData,
+    reps: setData.reduce((sum, s) => sum + s.reps, 0),
+    pain: Math.round(setData.reduce((sum, s) => sum + (s.pain || 0), 0) / setData.length),
+  };
+  const sent = db.collection('sessions').doc(id).set(session).then(() => { clearUnsavedSets(id); return true; });
+  sent.catch(() => {});   // a refusal after the wait below is retried at the next sign-in
+  return Promise.race([sent, new Promise(r => setTimeout(r, 8000, false))]);
+}
+
+// Saves sets left behind by a sitting that never finished. The lock is held by
+// whichever tab has an exercise open, so a second tab does not save half of it.
+async function saveLeftoverSets() {
+  const kept = readUnsavedSets();
+  if (!kept) return;
+  const save = async () => {
+    try {
+      await storeSession(kept);
+      if (currentUser?.email !== kept.patientEmail) return;
+      const n = kept.setData.length;
+      showNotice(`We saved the ${n === 1 ? 'set' : `${n} sets`} you did earlier.`, 'success');
+      if (document.getElementById('patientScreen').classList.contains('active')) await updatePatientHomeScreen();
+    } catch (e) {
+      console.error('[Motus] could not save leftover sets:', e);
+      Sentry.captureException(e, { tags: { flow: 'session-recover' } });
+    }
+  };
+  if (!navigator.locks || _releaseExerciseLock) return save();
+  await navigator.locks.request('motus-exercise', { ifAvailable: true }, lock => lock ? save() : null);
+}
+
+let _releaseExerciseLock = null;
+function holdExerciseLock() {
+  if (_releaseExerciseLock || !navigator.locks) return;
+  navigator.locks.request('motus-exercise', () => new Promise(r => { _releaseExerciseLock = r; }));
+}
+function releaseExerciseLock() {
+  if (_releaseExerciseLock) _releaseExerciseLock();
+  _releaseExerciseLock = null;
+}
+
 async function finishManualCamSession() {
   if (!_manualCamProtocol) return;
   manualCamCancelRest();
@@ -3123,17 +3229,8 @@ async function finishManualCamSession() {
 
   let saveOk = false;
   try {
-    const therapistEmail = await getConnectedTherapist();
-    await db.collection('sessions').add({
-      patientEmail: currentUser.email,
-      date: new Date().toISOString(),
-      reps: totalReps,
-      pain: avgPain,
-      exerciseType: _manualCamProtocol.exerciseType,
-      protocolId: _manualCamProtocol.id,
-      therapistEmail: therapistEmail || null,
-      setData: _manualCamSetData
-    });
+    const stored = await storeSession(readUnsavedSets() || unsavedSetsNow());
+    if (!stored) showNotice('You are offline. Your session is kept on this phone and will be sent when you are back online.');
     logAnalyticsEvent('session_completed', { sets_recorded: _manualCamSetData.length });
     writeAuditLog('session_recorded', currentUser.email);
     saveOk = true;
@@ -3152,6 +3249,7 @@ async function finishManualCamSession() {
     const retry = await confirmModal('We couldn’t save your session — please check your internet connection.\n\nTap OK to try again, or Cancel to discard this session.');
     if (retry) return finishManualCamSession();
     // else: patient chose to discard; fall through to reset and exit
+    clearUnsavedSets();
   }
 
   _manualCamProtocol = null;
