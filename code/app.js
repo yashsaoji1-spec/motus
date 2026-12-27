@@ -165,7 +165,7 @@ const I18N = {
     // Pending
     'pending.title': 'Account Pending',
     'pending.sub': 'Your therapist account is awaiting approval',
-    'pending.body': 'A clinic admin will review and approve your account. Check back soon.',
+    'pending.body': 'Motus checks every therapist account before it opens. Check back soon.',
     'pending.signOut': 'Sign Out',
     // Connect
     'connect.title': 'Connect to a Therapist',
@@ -448,7 +448,7 @@ const I18N = {
     'consent.questions': '¿Preguntas? Escribe a',
     'pending.title': 'Cuenta pendiente',
     'pending.sub': 'Tu cuenta de terapeuta está esperando aprobación',
-    'pending.body': 'Un administrador de la clínica revisará y aprobará tu cuenta. Vuelve pronto.',
+    'pending.body': 'Motus revisa cada cuenta de terapeuta antes de activarla. Vuelve pronto.',
     'pending.signOut': 'Cerrar sesión',
     'connect.title': 'Conéctate con un terapeuta',
     'connect.sub': 'Ingresa el código de tu clínica para empezar',

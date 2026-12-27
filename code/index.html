@@ -240,7 +240,7 @@
       </div>
       <h1 class="rd-auth-title" data-i18n="pending.title">Account Pending</h1>
       <p class="rd-auth-sub" data-i18n="pending.sub">Your therapist account is awaiting approval</p>
-      <p class="rd-body-text" data-i18n="pending.body">A clinic admin will review and approve your account. Check back soon.</p>
+      <p class="rd-body-text" data-i18n="pending.body">Motus checks every therapist account before it opens. Check back soon.</p>
       <button class="rd-btn-outline" onclick="logout()" data-i18n="pending.signOut">Sign Out</button>
     </div>
   </div>
@@ -275,10 +275,10 @@
         <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
       </div>
       <h1 class="rd-auth-title" data-i18n="connect.title">Connect to a Therapist</h1>
-      <p class="rd-auth-sub" data-i18n="connect.sub">Enter your clinic code to get started</p>
+      <p class="rd-auth-sub" data-i18n="connect.sub">Enter the invite code your therapist gave you</p>
       <div id="connectForm">
         <div class="rd-field">
-          <div class="rd-field-labelrow"><label class="rd-label" for="connectCode" data-i18n="connect.clinicCode">Clinic Code</label></div>
+          <div class="rd-field-labelrow"><label class="rd-label" for="connectCode" data-i18n="connect.clinicCode">Invite Code</label></div>
           <input type="text" id="connectCode" class="rd-code-input" placeholder="------" maxlength="6"
                  oninput="this.value=this.value.toUpperCase()"
                  onkeydown="if(event.key==='Enter') handleConnect()" />
@@ -953,7 +953,7 @@
       <span class="video-modal-title">Session Recording</span>
       <div class="video-modal-actions">
         <button id="videoModalDownload" class="video-modal-dl-btn">↓ Download</button>
-        <button class="video-modal-close" onclick="closeVideoModal()" aria-label="Close video">x</button>
+        <button class="video-modal-close" onclick="closeVideoModal()" aria-label="Close video">×</button>
       </div>
     </div>
     <video id="videoModalPlayer" class="video-modal-player" controls playsinline aria-label="Session recording"></video>
