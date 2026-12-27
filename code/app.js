@@ -256,8 +256,8 @@ const I18N = {
     'prog.painAfter': 'Pain after exercise',
     'prog.downFrom': 'down from',
     'prog.upFrom': 'up from',
-    'prog.summaryChange': 'You report <b>{now}</b> now, {dir} <b>{prev}</b> a month ago.',
-    'prog.summarySteady': 'You report <b>{now}</b> now.',
+    'prog.summaryChange': 'You averaged <b>{now}</b> this week, {dir} <b>{prev}</b> a month ago.',
+    'prog.summarySteady': 'You averaged <b>{now}</b> this week.',
     // Session / camera
     'cam.exercise': 'Exercise',
     'cam.readyForSet': 'Ready for set {cur} of {total} · tap record to start',
@@ -3511,11 +3511,6 @@ function restSecondsFor(item) {
 // one round — a single sitting in front of the camera.
 function dailySetTarget(item) {
   return (item?.sets || 3) * frequencyCounts(item).perDay;
-}
-
-function weeklyTarget(item) {
-  const { perWeek, perDay } = frequencyCounts(item);
-  return perWeek * perDay;
 }
 
 function getFrequencyLabel(item) {
@@ -7841,17 +7836,6 @@ async function renderProgressScreen() {
   const now = Date.now();
   const msPerDay = 86400000;
   
-  const expandedSessions = [];
-  sessions.forEach(s => {
-    if (s.setData && s.setData.length > 0) {
-      s.setData.forEach(sd => {
-        expandedSessions.push({ ...sd, timestamp: s.timestamp, date: s.date });
-      });
-    } else {
-      expandedSessions.push(s);
-    }
-  });
-  
   // Sessions store `date` (ISO string); `timestamp` is not a session field, so
   // fall back to date — otherwise these buckets are always empty and the pain
   // trend never renders.
@@ -7860,51 +7844,11 @@ async function renderProgressScreen() {
     if (s.date) return new Date(s.date);
     return null;
   }
-  const last7 = expandedSessions.filter(function(s) {
-    var ts = sessionTime(s);
-    return ts && (now - ts.getTime()) <= 7 * msPerDay;
-  });
-  const prior7 = expandedSessions.filter(function(s) {
-    var ts = sessionTime(s);
-    if (!ts) return false;
-    var age = now - ts.getTime();
-    return age > 7 * msPerDay && age <= 14 * msPerDay;
-  });
-
-  const adhResultProg = calcCompliance(sessions, protocols, 0, { nameFn: exName });
-  const adherenceThisWeek = adhResultProg.overall;
-
-  var painTrendValue = null;
-  var painTrendClass = '';
-  var painTrendDisplay = '\u2014';
-  const avgLast = avgPainOf(last7);
-  const avgPrior = avgPainOf(prior7);
-  if (avgLast !== null && avgPrior !== null) {
-    const diff = avgLast - avgPrior;
-    if (diff < 0) {
-      painTrendDisplay = '\u2193 ' + Math.abs(diff).toFixed(1);
-      painTrendClass = 'improving';
-    } else if (diff > 0) {
-      painTrendDisplay = '\u2191 ' + diff.toFixed(1);
-      painTrendClass = 'worsening';
-    } else {
-      painTrendDisplay = '\u2192 0.0';
-    }
-  }
-
-  // Sessions done this week against what was prescribed. The dots below count
-  // DAYS touched; this counts SESSIONS, which is what the prescription is
-  // actually written in — "3x per week, 2x daily" is 6 sessions, not 3 days.
-  //
-  // A session is one sitting covering the plan, so the target is the most
-  // frequent exercise in it rather than a sum: an extra stretch prescribed daily
-  // does not mean the patient owes another whole session.
-  const sessionsThisWeek = sessions.filter(s => {
-    const ts = sessionTime(s);
-    return ts && (now - ts.getTime()) <= 7 * msPerDay;
-  }).length;
+  // Days exercised against days prescribed, the same thing the dots show. Saved
+  // sessions cannot be counted here: each exercise is its own session, so a plan of
+  // three daily exercises used to read "21/7".
   const weekTarget = protocols.length
-    ? Math.max(...protocols.map(p => weeklyTarget(p)))
+    ? Math.max(...protocols.map(p => frequencyCounts(p).perWeek))
     : 0;
 
   // This week: 7 dots (done / today)
@@ -8003,8 +7947,8 @@ async function renderProgressScreen() {
     '<div class="rd-card rd-prog-card"><div class="rd-prog-card-head">' +
       '<span class="rd-prog-card-title">' + escapeHtml(t('prog.thisWeek')) + '</span>' +
       (weekTarget
-        ? '<span class="rd-prog-count' + (sessionsThisWeek >= weekTarget ? ' met' : '') + '">' +
-            sessionsThisWeek + '<span class="rd-prog-count-of">/' + weekTarget + '</span>' +
+        ? '<span class="rd-prog-count' + (doneCount >= weekTarget ? ' met' : '') + '">' +
+            doneCount + '<span class="rd-prog-count-of"> of ' + weekTarget + ' days</span>' +
           '</span>'
         : '') +
     '</div><div class="rd-prog-dots">' + dots + '</div></div>' +
