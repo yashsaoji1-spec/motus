@@ -8,6 +8,7 @@ import firebase from 'firebase/compat/app';
 import 'firebase/compat/auth';
 import 'firebase/compat/firestore';
 import 'firebase/compat/app-check';
+import DOMPurify from 'dompurify';
 import { calcCompliance, localDayKey, dayKeyToDate } from './compliance.js';
 
 // ── Chart.js: loaded on demand (progress screen only) ──
