@@ -272,7 +272,6 @@ const I18N = {
     'cam.exercise': 'Exercise',
     'cam.readyForSet': 'Ready for set {cur} of {total} · tap record to start',
     'cam.recordTitle': 'Record your set',
-    'cam.recordHint': 'Squeeze slowly, then release. Count out loud if it helps.',
     'cam.setNofM': 'Set {n} of {m}',
     'cam.nReps': '{n} reps',
     'cam.cameraWillOpen': 'Your camera will open. Film your set, then come back here to log it.',
@@ -598,7 +597,6 @@ const I18N = {
     'si.saveOneLeft': 'Guardar · queda 1 serie',
     'si.saveFinish': 'Guardar · terminar',
     'cam.recordTitle': 'Graba tu serie',
-    'cam.recordHint': 'Toca grabar para abrir tu cámara. Graba tu serie y vuelve para registrarla.',
     'cam.recordSet': 'Grabar serie',
     'cam.watchDemo': 'Ver demostración',
     'cam.logWithoutVideo': 'Registrar sin video',
@@ -2819,10 +2817,26 @@ async function openManualCameraSession(protocol) {
   if (setInfoEl) setInfoEl.textContent = t('cam.setNofM', { n: camSetLabelNum(), m: _manualCamDayTarget });
   const targetEl = document.getElementById('manualCamTarget');
   if (targetEl) targetEl.textContent = t('cam.nReps', { n: protocol.reps || 10 });
+  renderExerciseInstructions(protocol);
   rdRenderCamProgress();
   manualCamSetReadyState();
 
   showScreen('manualCamScreen');
+}
+
+// How to do the movement, and whatever the therapist wrote for this patient. An
+// exercise with neither (a custom one with no note) shows neither.
+function renderExerciseInstructions(protocol) {
+  const entry = PROTOCOL_CATALOG.find(e => e.id === protocol.exerciseType);
+  const howTo = exDesc(protocol.exerciseType, entry?.desc);
+  const howToEl = document.getElementById('manualCamHowTo');
+  if (howToEl) { howToEl.textContent = howTo; howToEl.hidden = !howTo; }
+
+  const note = (protocol.notes || '').trim();
+  const noteEl = document.getElementById('manualCamNote');
+  if (noteEl) noteEl.hidden = !note;
+  const noteTextEl = document.getElementById('manualCamNoteText');
+  if (noteTextEl) noteTextEl.textContent = note;
 }
 
 // Renders the control card's prompt + buttons for the "ready" state, branching
@@ -2837,7 +2851,7 @@ function manualCamSetReadyState() {
   const btnsEl = document.getElementById('manualCamBtns');
   const demoUrl = _manualCamProtocol?.demoVideoUrl || null;
 
-  if (promptEl) promptEl.textContent = t('cam.recordHint');
+  if (promptEl) promptEl.textContent = '';   // the rest and upload states write here
 
   let html = '';
   if (demoUrl) {

@@ -7177,6 +7177,10 @@ body:has(#manualCamScreen.active) {
 .rd-rec-card { background: var(--rd-card); border: 1px solid var(--rd-card-border); border-radius: var(--radius-xl); box-shadow: var(--rd-shadow); padding: 28px 20px; text-align: center; margin-bottom: 20px; }
 .rd-rec-reps { font-size: calc(38px * var(--font-scale)); font-weight: 700; color: var(--rd-ink); }
 .rd-rec-prompt { font-size: calc(15px * var(--font-scale)); color: var(--rd-text2); line-height: 1.45; margin: 12px 0 18px; }
+.rd-rec-prompt:empty { margin: 0 0 18px; }
+.rd-rec-howto { font-size: calc(17px * var(--font-scale)); color: var(--rd-ink); line-height: 1.45; margin: 10px 0 0; }
+.rd-rec-note { margin-top: 14px; padding: 12px 14px; border-radius: 12px; background: var(--rd-teal-tint); color: var(--rd-ink); text-align: left; font-size: calc(16px * var(--font-scale)); line-height: 1.45; overflow-wrap: anywhere; }
+.rd-rec-note-label { font-size: calc(13px * var(--font-scale)); font-weight: 700; color: var(--rd-teal); margin-bottom: 2px; }
 .rd-rec-actions { display: flex; flex-direction: column; gap: 12px; }
 .rd-rec-demo { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; background: var(--rd-teal-tint); color: var(--rd-teal); border: none; border-radius: 12px; font-family: var(--rd-font); font-weight: 700; font-size: calc(15px * var(--font-scale)); cursor: pointer; }
 .rd-rec-record { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 64px; background: var(--rd-teal); color: #fff; border: none; border-radius: var(--radius-lg); font-family: var(--rd-font); font-weight: 700; font-size: calc(18px * var(--font-scale)); cursor: pointer; transition: background 0.2s ease; }
