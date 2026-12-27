@@ -24,12 +24,12 @@ Patients receive exercise protocols from their therapist, record video of each s
 - Custom exercise library (create, edit, hide built-in exercises)
 - Rich-text clinical notes per patient
 - Pain index chart with 1-day, 7-day, and 30-day views
-- Bulk protocol assignment across multiple patients
+- Copy a patient's last 7 days as plain text
 - In-app messaging with patients
 
 **Infrastructure**
 - Progressive Web App (installable on mobile)
-- Video recording with compression and upload to Cloudinary
+- Video recording with compression and upload to Firebase Storage
 - Sentry error monitoring with PHI scrubbing
 - Consent flow with timestamped acceptance
 - Role-based access (patient, therapist, admin)
@@ -42,7 +42,7 @@ Patients receive exercise protocols from their therapist, record video of each s
 |-------|-----------|
 | Frontend | Vanilla JS, HTML, CSS (single-file architecture) |
 | Auth & Database | Firebase Authentication + Cloud Firestore |
-| Video Storage | Cloudinary (unsigned upload) |
+| Video Storage | Firebase Storage |
 | Error Monitoring | Sentry |
 | Build Tool | Vite |
 | Hosting | Firebase Hosting |
@@ -54,7 +54,7 @@ Patients receive exercise protocols from their therapist, record video of each s
 ```bash
 git clone https://github.com/yashsaoji1-spec/motus.git
 cd motus
-npm install
+npm install --legacy-peer-deps
 ```
 
 Create a `.env.development` file with your Firebase config:
