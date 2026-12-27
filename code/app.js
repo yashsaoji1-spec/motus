@@ -1415,6 +1415,10 @@ const screenTitles = {
   cameraScreen:        'Motus Medicine — Session',
   therapistScreen:     'Motus Medicine — Therapist Dashboard',
   progressScreen:      'Motus Medicine — My Progress',
+  messagingScreen:     'Motus Medicine — Messages',
+  settingsScreen:      'Motus Medicine — Settings',
+  manualCamScreen:     'Motus Medicine — Exercise',
+  consentScreen:       'Motus Medicine — Privacy and Consent',
   pendingScreen:       'Motus Medicine — Pending Approval',
   adminScreen:         'Motus Medicine — Admin Panel',
 };
